@@ -20,6 +20,7 @@ PACKIHX  ?= packihx
 # sdobjcopy comes with SDCC; plain objcopy from binutils does the same job
 OBJCOPY  ?= $(shell command -v sdobjcopy || echo objcopy)
 HOSTCC   ?= cc
+PYTHON   ?= python3
 WCHISP   ?= wchisp
 CH55XTOOL ?= ch55xtool
 
@@ -31,8 +32,6 @@ CFLAGS   := -mmcs51 --model-small --std-c11 --opt-code-size \
             --fverbose-asm -DF_CPU=$(F_CPU) -Isrc
 LDFLAGS  := -mmcs51 --model-small --code-size $(CODE_SIZE) \
             --xram-size $(XRAM_SIZE) --iram-size 256
-
-PYTHON   ?= python3
 
 .PHONY: all test timing flash flash-ch55xtool size clean
 
@@ -64,6 +63,7 @@ $(BUILD)/$(TARGET).bin: $(BUILD)/$(TARGET).hex
 size: $(BUILD)/$(TARGET).bin
 	@echo "code: $$(wc -c < $<) bytes of $$(( $(CODE_SIZE) )) available"
 	@grep -E "Stack starts" $(BUILD)/$(TARGET).mem
+	@$(PYTHON) tools/stack_depth.py $(BUILD)/*.asm
 
 # ---- host-side tests ------------------------------------------------------
 TEST_CFLAGS := -std=c11 -Wall -Wextra -Werror -O1 -g \

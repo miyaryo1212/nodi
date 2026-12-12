@@ -1,5 +1,5 @@
 /*
- * ws2812.h - one WS2812B on a GPIO pin
+ * ws2812.h - one WS2812-type LED on a GPIO pin
  *
  * SPDX-License-Identifier: MIT
  */
@@ -12,7 +12,8 @@
 void ws2812_init(void);
 
 /* Send one pixel, 3 bytes in wire order (G, R, B). Interrupts are off for
- * about 35 microseconds. Leave at least 280 microseconds between calls. */
+ * 33 microseconds. Leave at least 80 microseconds between calls (the LED
+ * latches after that much low time). */
 void ws2812_send(const uint8_t *grb);
 
 #endif /* WS2812_H */

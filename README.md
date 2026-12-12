@@ -8,7 +8,10 @@ example because the OS hangs, the lamp switches to a distinct "unknown" display 
 instead of staying green. Everything is here: board (KiCad, the plug is the board edge), firmware
 (CH552E, SDCC), Linux host side (Python CLI, udev rule, systemd unit) and a printable case
 (OpenSCAD). **Nothing has been built yet: the design passes its checks, but no board has been
-made, flashed or printed.** Documentation is in Japanese.
+made, flashed or printed.** Before ordering anything, follow
+[docs/prototype-checklist.md](docs/prototype-checklist.md) (bare boards first, then assembly).
+The USB ID `1209:0001` is a test-only PID: fine for your own bench, not for anything you hand
+out. Documentation is in Japanese.
 
 ---
 
@@ -18,7 +21,12 @@ made, flashed or printed.** Documentation is in Japanese.
 ![基板 (表)](docs/img/board-render-top.png)
 
 > **まだ実機がありません。** 設計はソフト上の検査をすべて通っていますが、基板の製造・ファームの書き込み・
-> ケースの印刷はこれからです。何を確かめて何を確かめていないかは [docs/verification.md](docs/verification.md)。
+> ケースの印刷はこれからです。
+>
+> - 作る前に: **[発注前と試作のチェックリスト](docs/prototype-checklist.md)** (部品を載せない基板で端子を確かめる → 実装の発注 → 最初の通電)
+> - 何を確かめて何を確かめていないか: [docs/verification.md](docs/verification.md)
+> - USB の ID `1209:0001` は**試験専用**です。自分の机の上で使う分にはよいですが、人に配る前に専用の PID を取り、
+>   サスペンド中の電流も測る必要があります (下の「今後」)
 
 ## どういうものか
 
@@ -27,7 +35,7 @@ made, flashed or printed.** Documentation is in Japanese.
   **ANSI 16 色** (Report `0x01`、1 バイト) と **フルカラー RGB** (Report `0x02`、4 バイト)。
   値はマイコンの RAM にあるだけで、電源を切れば消える
 - **書き込みが途絶えると「不明」表示になる** (既定 60 秒)。OS が固まったときに緑のまま残らない
-- 基板の端がそのまま USB-A プラグ。部品は 7 個 (CH552E、WS2812B-2020、USBLC6-2SC6 ほか)
+- 基板の端がそのまま USB-A プラグ。部品は 8 個 (CH552E、WS2812 系の RGB LED、USBLC6-2SC6 ほか)
 - Linux 側は Python 1 ファイル (標準ライブラリだけ) と udev ルールと systemd サービス
 
 ```
@@ -52,7 +60,7 @@ Mode 2 (Report ID 0x02):  [ Pattern 2 | Brightness 2 | 予約 4 ] [R] [G] [B]   
 USB がサスペンドしているあいだ (ホストの電源が切れている) は消灯する。
 
 **明るさの 4 段階は「明るさの上限」に対する割合**で、上限 (既定 128/255) はホストから変えられる。
-WS2812B の全開はフロントで見るには眩しいので、既定では半分を 100 % としている。夜だけ暗くするには
+LED の全開はフロントで見るには眩しいので、既定では半分を 100 % としている。夜だけ暗くするには
 `usb-status-lamp limit 40` のように上限を下げる (4 段階が一緒に暗くなる)。
 
 レポートの形・ANSI のパレット (LED 用に調整した RGB の値)・Feature report は [docs/protocol.md](docs/protocol.md)。
@@ -74,7 +82,7 @@ WS2812B の全開はフロントで見るには眩しいので、既定では半
 | [`case/`](case/) | OpenSCAD のケースと STL ([`case/stl/`](case/stl/)) | CERN-OHL-P-2.0 |
 | [`firmware/`](firmware/) | CH552E のファーム (SDCC) とホスト上で動くテスト | MIT |
 | [`host/`](host/) | Linux 用の CLI、udev ルール、systemd サービスの例 | MIT |
-| [`docs/`](docs/) | プロトコル、ハードの説明、確認の記録、権利の確認 | |
+| [`docs/`](docs/) | プロトコル、ハードの説明、発注前と試作のチェックリスト、確認の記録、権利について調べた記録 | |
 
 ## 使う (Linux)
 
@@ -104,8 +112,9 @@ usb-status-lamp timeout 120
 
 ## 作る
 
+0. **先に [docs/prototype-checklist.md](docs/prototype-checklist.md) を読む。** いきなり実装つきで発注しない
 1. **基板**: [`hardware/fab/`](hardware/fab/) のガーバー・BOM・配置ファイルを JLCPCB に出す。
-   板厚 **2.0 mm**・**ENIG**。設定と注意は [docs/hardware.md](docs/hardware.md)
+   板厚 **2.0 mm**・ENIG。まず部品を載せない基板だけで端子を確かめる。設定と注意は [docs/hardware.md](docs/hardware.md)
 2. **ファーム**: `cd firmware && make && make flash`。未書き込みのチップは挿すだけで USB ブートローダーになる。
    手順は [firmware/README.md](firmware/README.md)
 3. **ケース**: [`case/stl/`](case/stl/) の `tray.stl` と `lid.stl` を Translucent PETG で印刷する。
@@ -125,11 +134,12 @@ GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) が同�
 ## 今後
 
 - **実機での確認** ([docs/verification.md](docs/verification.md) の「未確認」を順に)
-- **USB の正式な PID**: いまは [pid.codes](https://pid.codes/1209/0001/) の**テスト用 PID (1209:0001)** を使っている。
-  これは一意ではなく、配布・販売する機器には使えない。公開して配るなら pid.codes に PID を申請する
+- **USB の正式な PID (配布の前に必須)**: いまは [pid.codes](https://pid.codes/1209/0001/) の**試験専用の PID (1209:0001)** を使っている。
+  これは一意ではなく、配布・販売する機器には使えない。人に渡すなら pid.codes に PID を申請する
   (OSS のハードなら無料、repo への PR で申請)。申請はまだしていない
+- **サスペンド中の消費電流 (配布の前に必須)**: USB の規定は 2.5 mA 以下。いまは LED を消すだけでマイコンを止めないので、
+  守れていない見込み。測って、止める処理を入れる
 - マイコンのウォッチドッグ (ファームが止まったら再起動して「起動直後」表示に戻す)
-- サスペンド中の消費電流を USB の規定 (2.5 mA) まで下げる (いまは LED を消すだけ)
 - Windows / macOS 用のホスト側
 
 ## ライセンス
@@ -140,4 +150,4 @@ GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) が同�
 各ファイルの先頭に SPDX の表記がある。くわしくは [LICENSE.md](LICENSE.md)。
 
 blink(1) (ThingM) とは無関係で、名前・コード・回路・プロトコルのどれも使っていない。
-公開前の権利の確認は [docs/rights-check.md](docs/rights-check.md)。
+公開の前に調べた範囲と結果は [docs/rights-check.md](docs/rights-check.md) (調べた範囲では該当する権利を見つけなかった、という記録で、保証ではない)。

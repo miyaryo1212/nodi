@@ -33,7 +33,7 @@
 /* ---- defaults (volatile: back to these on every power-up) --------------- */
 
 /* Brightness limit, 0..255: the LED level that the brightness field's
- * "100 %" stands for. A WS2812B at full drive is far too bright to look at
+ * "100 %" stands for. The LED at full drive is far too bright to look at
  * on the front of a machine, so the default is half. The host can change it
  * (Feature report), for example to dim everything at night. */
 #define DEFAULT_LIMIT      128

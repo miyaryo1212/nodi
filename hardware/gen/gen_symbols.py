@@ -146,7 +146,7 @@ def build():
         ref_at=(-7.62, 8.89), value_at=(1.27, -8.89),
     ))
 
-    # ---- WS2812B-2020 ---------------------------------------------------
+    # ---- RGB LED with WS2812-type driver, 2020 size --------------------
     symbols.append(symbol(
         "WS2812B-2020", "D", "XL-2020RGBC-WS2812B",
         "RGB LED with integrated WS2812-type driver, 2.0 x 2.0 mm, "

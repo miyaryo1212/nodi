@@ -3,7 +3,7 @@
  *
  * The host writes a colour as a HID Output report, either one of 16 ANSI
  * colours or an RGB value, with a pattern and a brightness; this shows it on
- * a WS2812B. If the host stops writing, the lamp says so.
+ * a WS2812-type LED. If the host stops writing, the lamp says so.
  * See docs/protocol.md.
  *
  * SPDX-License-Identifier: MIT

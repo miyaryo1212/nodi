@@ -227,7 +227,7 @@ class Schematic:
                 '    (title "usb-status-lamp")',
                 '    (date "2026-12-13")',
                 '    (rev "0.1")',
-                '    (comment 1 "USB HID status lamp: CH552E + WS2812B-2020")',
+                '    (comment 1 "USB HID status lamp: CH552E + WS2812-type RGB LED")',
                 '    (comment 2 "License: CERN-OHL-P-2.0")',
                 "  )",
                 "  (lib_symbols",
