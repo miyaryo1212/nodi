@@ -1,0 +1,101 @@
+(footprint "USB_A_Plug_PCB_Edge_2.0mm"
+	(version 20260206)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(layer "F.Cu")
+	(descr "USB 2.0 type A plug made of the board itself. Origin: centre of the tip edge; the tip points up (-Y). Needs a 2.0 mm board, 12.0 mm wide and at least 12 mm long at the plug, hard gold or ENIG. Contact centres at -3.5 / -1.0 / +1.0 / +3.5 mm; the power contacts are 1 mm longer so that they mate first.")
+	(tags "USB A plug PCB edge")
+	(property "Reference" "REF**"
+		(at 0 10 0)
+		(layer "F.Fab")
+		(uuid "dc4680fd-83c6-461a-b939-548df7dd7b45")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "USB_A_Plug_PCB_Edge_2.0mm"
+		(at 0 11.5 0)
+		(layer "F.Fab")
+		(uuid "513bf5cc-87bb-490c-98b5-5210c162d4fb")
+		(effects
+			(font
+				(size 0.6 0.6)
+				(thickness 0.09)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "eea50a6d-133a-49c0-97b4-c8ac7707aafd")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "e0d902f8-a337-4c8b-bbb4-eb6780a88891")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(attr exclude_from_pos_files exclude_from_bom)
+	(duplicate_pad_numbers_are_jumpers no)
+	(fp_rect
+		(start -6 0)
+		(end 6 12)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "2800152e-89b2-4334-9f6d-36fc0a6e26d3")
+	)
+	(fp_text user "inserted part (12 mm)"
+		(at 0 9.25 0)
+		(layer "F.Fab")
+		(uuid "d996584e-bccf-4ede-bbbd-44e7dc73ec37")
+		(effects
+			(font
+				(size 0.6 0.6)
+				(thickness 0.09)
+			)
+		)
+	)
+	(pad "1" smd rect
+		(at -3.5 4.75)
+		(size 1.5 7.5)
+		(layers "F.Cu" "F.Mask")
+		(uuid "022d2c42-c47f-488f-ba2d-1e6c6fe98c64")
+	)
+	(pad "2" smd rect
+		(at -1 5.25)
+		(size 1 6.5)
+		(layers "F.Cu" "F.Mask")
+		(uuid "2b96c730-a0c0-46ab-85be-320f08763ec4")
+	)
+	(pad "3" smd rect
+		(at 1 5.25)
+		(size 1 6.5)
+		(layers "F.Cu" "F.Mask")
+		(uuid "2c26c62f-4514-4172-b0bc-765e48f56587")
+	)
+	(pad "4" smd rect
+		(at 3.5 4.75)
+		(size 1.5 7.5)
+		(layers "F.Cu" "F.Mask")
+		(uuid "84075250-a5b4-432b-955f-5d21939bd3d0")
+	)
+	(embedded_fonts no)
+)

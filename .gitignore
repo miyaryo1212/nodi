@@ -1,5 +1,6 @@
 # build output
 firmware/build/
+hardware/build/
 __pycache__/
 *.pyc
 
