@@ -1,0 +1,556 @@
+/*
+ * Host-side test of the control-transfer logic in src/usb.c.
+ *
+ * This file plays the USB controller and the host: it puts a packet into
+ * the endpoint 0 buffer, sets the registers the way the CH552 datasheet
+ * says the controller does, and calls the interrupt handler. It checks the
+ * firmware's side of the conversation (packet sizes, DATA0/DATA1, when a
+ * request takes effect). The real controller and a real host are not
+ * involved, so this does not replace a test on hardware.
+ *
+ * SPDX-License-Identifier: MIT
+ */
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+/* Must come first: it has the same include guard as src/ch552.h, so the
+ * real register header is skipped when usb.c asks for it. */
+#include "mock/ch552.h"
+
+/* the registers */
+uint8_t USB_INT_FG, UIF_BUS_RST, UIF_TRANSFER, UIF_SUSPEND, U_TOG_OK;
+uint8_t USB_INT_ST, USB_MIS_ST, USB_RX_LEN, USB_INT_EN, USB_CTRL, USB_DEV_AD;
+uint8_t UDEV_CTRL, UEP1_CTRL, UEP1_T_LEN, UEP0_CTRL, UEP0_T_LEN;
+uint8_t UEP4_1_MOD, UEP2_3_MOD, UEP0_DMA_L, UEP0_DMA_H, UEP1_DMA_L, UEP1_DMA_H;
+uint8_t IE_USB;
+
+#include "../src/usb.c" /* gives access to its static buffers */
+
+static int failures;
+static int checks;
+
+#define CHECK(cond)                                                      \
+    do {                                                                 \
+        checks++;                                                        \
+        if (!(cond)) {                                                   \
+            failures++;                                                  \
+            printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);       \
+        }                                                                \
+    } while (0)
+
+enum { ACK = 0, NAK = -1, STALL = -2 };
+
+static void transfer_interrupt(uint8_t token)
+{
+    USB_INT_ST = token; /* endpoint 0 */
+    UIF_TRANSFER = 1;
+    usb_isr();
+    CHECK(UIF_TRANSFER == 0);
+}
+
+/* SETUP is always accepted, whatever the endpoint was set to answer. */
+static void host_setup(uint8_t type, uint8_t request, uint16_t value,
+                       uint16_t index, uint16_t length)
+{
+    ep0_buf[0] = type;
+    ep0_buf[1] = request;
+    ep0_buf[2] = value & 0xFF;
+    ep0_buf[3] = value >> 8;
+    ep0_buf[4] = index & 0xFF;
+    ep0_buf[5] = index >> 8;
+    ep0_buf[6] = length & 0xFF;
+    ep0_buf[7] = length >> 8;
+    USB_RX_LEN = 8;
+    U_TOG_OK = 1;
+    transfer_interrupt(UIS_TOKEN_SETUP);
+}
+
+/* IN token: returns the packet length, or NAK / STALL. *toggle gets 0/1. */
+static int host_in(uint8_t *data, int *toggle)
+{
+    uint8_t n;
+
+    switch (UEP0_CTRL & MASK_UEP_T_RES) {
+    case UEP_T_RES_NAK:
+        return NAK;
+    case UEP_T_RES_STALL:
+        return STALL;
+    default:
+        break;
+    }
+    n = UEP0_T_LEN;
+    CHECK(n <= EP0_SIZE);
+    memcpy(data, ep0_buf, n);
+    *toggle = (UEP0_CTRL & bUEP_T_TOG) ? 1 : 0;
+    transfer_interrupt(UIS_TOKEN_IN);
+    return n;
+}
+
+/* OUT token with a DATA0/DATA1 packet. */
+static int host_out(const uint8_t *data, uint8_t n, int toggle)
+{
+    switch (UEP0_CTRL & MASK_UEP_R_RES) {
+    case UEP_R_RES_NAK:
+        return NAK;
+    case UEP_R_RES_STALL:
+        return STALL;
+    default:
+        break;
+    }
+    if (n) {
+        memcpy(ep0_buf, data, n);
+    }
+    USB_RX_LEN = n;
+    U_TOG_OK = (((UEP0_CTRL & bUEP_R_TOG) ? 1 : 0) == toggle);
+    transfer_interrupt(UIS_TOKEN_OUT);
+    return ACK;
+}
+
+/* A whole control read. Returns the number of bytes, or STALL. */
+static int control_read(uint8_t type, uint8_t request, uint16_t value,
+                        uint16_t index, uint16_t length, uint8_t *out)
+{
+    uint8_t packet[EP0_SIZE];
+    int total = 0;
+    int expected_toggle = 1;
+    int toggle = 0;
+    int n;
+
+    host_setup(type, request, value, index, length);
+    for (;;) {
+        n = host_in(packet, &toggle);
+        if (n == STALL) {
+            return STALL;
+        }
+        CHECK(n >= 0); /* data must be ready right after SETUP */
+        if (n < 0) {
+            return n;
+        }
+        CHECK(toggle == expected_toggle);
+        expected_toggle ^= 1;
+        CHECK(total + n <= length); /* never more than asked for */
+        memcpy(out + total, packet, (size_t)n);
+        total += n;
+        if (n < EP0_SIZE || total == length) {
+            break; /* short packet, or everything asked for */
+        }
+    }
+    /* status stage: zero-length OUT, DATA1 */
+    CHECK(host_out(NULL, 0, 1) == ACK);
+    /* and after that the endpoint is quiet again */
+    CHECK(host_in(packet, &toggle) == NAK);
+    return total;
+}
+
+/* A whole control write with at most one data packet. */
+static int control_write(uint8_t type, uint8_t request, uint16_t value,
+                         uint16_t index, const uint8_t *data, uint8_t length)
+{
+    uint8_t packet[EP0_SIZE];
+    int toggle = 0;
+    int n;
+
+    host_setup(type, request, value, index, length);
+    if (length) {
+        n = host_out(data, length, 1);
+        if (n != ACK) {
+            return n;
+        }
+    }
+    n = host_in(packet, &toggle); /* status stage: zero-length IN, DATA1 */
+    if (n < 0) {
+        return n;
+    }
+    CHECK(n == 0);
+    CHECK(toggle == 1);
+    return ACK;
+}
+
+#define GET_DESCRIPTOR(type, index, length, out)                         \
+    control_read(0x80, REQ_GET_DESCRIPTOR, (uint16_t)(((type) << 8) | (index)), 0, (length), (out))
+
+static void bus_reset(void)
+{
+    UIF_BUS_RST = 1;
+    usb_isr();
+    CHECK(UIF_BUS_RST == 0);
+}
+
+static void test_init(void)
+{
+    usb_init();
+    CHECK(USB_CTRL == (bUC_DEV_PU_EN | bUC_INT_BUSY | bUC_DMA_EN));
+    CHECK(UDEV_CTRL == (bUD_PD_DIS | bUD_PORT_EN));
+    CHECK(USB_INT_EN == (bUIE_SUSPEND | bUIE_TRANSFER | bUIE_BUS_RST));
+    CHECK(UEP4_1_MOD == bUEP1_TX_EN);
+    CHECK(IE_USB == 1);
+    CHECK(USB_DEV_AD == 0);
+    /* idle: accept OUT/SETUP, nothing to send */
+    CHECK((UEP0_CTRL & MASK_UEP_T_RES) == UEP_T_RES_NAK);
+    CHECK((UEP1_CTRL & MASK_UEP_T_RES) == UEP_T_RES_NAK);
+    /* the buffers are where the DMA registers point (fixed addresses in the
+     * real build; just check the constants are even and do not overlap) */
+    CHECK((EP0_BUF_ADDR & 1) == 0 && (EP1_BUF_ADDR & 1) == 0);
+    CHECK(EP1_BUF_ADDR >= EP0_BUF_ADDR + sizeof(ep0_buf));
+}
+
+static void test_descriptors(void)
+{
+    uint8_t buf[300];
+    int n;
+
+    /* device: Linux first asks for 64 bytes, Windows for 8, then 18 */
+    n = GET_DESCRIPTOR(DESC_DEVICE, 0, 64, buf);
+    CHECK(n == 18 && memcmp(buf, device_desc, 18) == 0);
+    n = GET_DESCRIPTOR(DESC_DEVICE, 0, 8, buf);
+    CHECK(n == 8 && memcmp(buf, device_desc, 8) == 0);
+    n = GET_DESCRIPTOR(DESC_DEVICE, 0, 18, buf);
+    CHECK(n == 18 && memcmp(buf, device_desc, 18) == 0);
+
+    /* configuration: header first, then everything */
+    n = GET_DESCRIPTOR(DESC_CONFIG, 0, 9, buf);
+    CHECK(n == 9 && memcmp(buf, config_desc, 9) == 0);
+    n = GET_DESCRIPTOR(DESC_CONFIG, 0, CONFIG_DESC_SIZE, buf);
+    CHECK(n == CONFIG_DESC_SIZE && memcmp(buf, config_desc, CONFIG_DESC_SIZE) == 0);
+    n = GET_DESCRIPTOR(DESC_CONFIG, 0, 255, buf);
+    CHECK(n == CONFIG_DESC_SIZE && memcmp(buf, config_desc, CONFIG_DESC_SIZE) == 0);
+    n = GET_DESCRIPTOR(DESC_CONFIG, 0, 0x1000, buf); /* wLength > 255 */
+    CHECK(n == CONFIG_DESC_SIZE);
+
+    /* HID and report descriptors are requested from the interface */
+    n = control_read(0x81, REQ_GET_DESCRIPTOR, DESC_HID << 8, 0, 9, buf);
+    CHECK(n == HID_DESC_SIZE && memcmp(buf, config_desc + HID_DESC_OFFSET, 9) == 0);
+    n = control_read(0x81, REQ_GET_DESCRIPTOR, DESC_HID_REPORT << 8, 0,
+                     sizeof(hid_report_desc), buf);
+    CHECK(n == (int)sizeof(hid_report_desc) &&
+          memcmp(buf, hid_report_desc, sizeof(hid_report_desc)) == 0);
+    n = control_read(0x81, REQ_GET_DESCRIPTOR, DESC_HID_REPORT << 8, 0, 255, buf);
+    CHECK(n == (int)sizeof(hid_report_desc));
+
+    /* strings */
+    n = GET_DESCRIPTOR(DESC_STRING, 0, 255, buf);
+    CHECK(n == 4 && buf[0] == 4 && buf[1] == 3 && buf[2] == 0x09 && buf[3] == 0x04);
+
+    const char *expected[] = { NULL, USB_STR_MANUFACTURER, USB_STR_PRODUCT };
+    for (int index = 1; index <= 2; index++) {
+        size_t chars = strlen(expected[index]);
+
+        /* Linux reads strings with wLength = 255; the result may end on a
+         * full packet, which needs a zero-length packet to finish */
+        n = GET_DESCRIPTOR(DESC_STRING, index, 255, buf);
+        CHECK(n == (int)(2 + 2 * chars));
+        CHECK(buf[0] == n && buf[1] == DESC_STRING);
+        for (size_t k = 0; k < chars; k++) {
+            CHECK(buf[2 + 2 * k] == (uint8_t)expected[index][k]);
+            CHECK(buf[3 + 2 * k] == 0);
+        }
+        /* just the length, as some hosts do first */
+        n = GET_DESCRIPTOR(DESC_STRING, index, 2, buf);
+        CHECK(n == 2 && buf[0] == 2 + 2 * chars);
+        /* exactly the length */
+        n = GET_DESCRIPTOR(DESC_STRING, index, (uint16_t)(2 + 2 * chars), buf);
+        CHECK(n == (int)(2 + 2 * chars));
+    }
+
+    /* things we do not have */
+    CHECK(GET_DESCRIPTOR(DESC_STRING, 3, 255, buf) == STALL);
+    CHECK(GET_DESCRIPTOR(0x06, 0, 10, buf) == STALL); /* device qualifier */
+    /* and a STALL does not outlive the next SETUP */
+    CHECK(GET_DESCRIPTOR(DESC_DEVICE, 0, 18, buf) == 18);
+}
+
+static void test_zero_length_packet(void)
+{
+    uint8_t packet[EP0_SIZE];
+    int toggle;
+
+    /* The product string is 32 bytes: four full packets. Asked with a
+     * larger wLength, a fifth, empty packet must follow. */
+    CHECK(2 + 2 * strlen(USB_STR_PRODUCT) == 32);
+    host_setup(0x80, REQ_GET_DESCRIPTOR, (DESC_STRING << 8) | 2, 0x0409, 255);
+    for (int i = 0; i < 4; i++) {
+        CHECK(host_in(packet, &toggle) == 8);
+    }
+    CHECK(host_in(packet, &toggle) == 0);
+    CHECK(host_in(packet, &toggle) == NAK);
+    CHECK(host_out(NULL, 0, 1) == ACK);
+
+    /* Asked for exactly 32, no empty packet: the host already knows. */
+    host_setup(0x80, REQ_GET_DESCRIPTOR, (DESC_STRING << 8) | 2, 0x0409, 32);
+    for (int i = 0; i < 4; i++) {
+        CHECK(host_in(packet, &toggle) == 8);
+    }
+    CHECK(host_in(packet, &toggle) == NAK);
+    CHECK(host_out(NULL, 0, 1) == ACK);
+}
+
+static void test_enumeration(void)
+{
+    uint8_t buf[64];
+    uint8_t packet[EP0_SIZE];
+    int toggle;
+
+    bus_reset();
+    CHECK(USB_DEV_AD == 0);
+
+    /* SET_ADDRESS takes effect only after its status stage */
+    host_setup(0x00, REQ_SET_ADDRESS, 37, 0, 0);
+    CHECK(USB_DEV_AD == 0);
+    CHECK(host_in(packet, &toggle) == 0);
+    CHECK(toggle == 1);
+    CHECK(USB_DEV_AD == 37);
+
+    CHECK(control_read(0x80, REQ_GET_CONFIGURATION, 0, 0, 1, buf) == 1);
+    CHECK(buf[0] == 0);
+    CHECK(control_write(0x00, REQ_SET_CONFIGURATION, 1, 0, NULL, 0) == ACK);
+    CHECK(control_read(0x80, REQ_GET_CONFIGURATION, 0, 0, 1, buf) == 1);
+    CHECK(buf[0] == 1);
+    CHECK(control_write(0x00, REQ_SET_CONFIGURATION, 2, 0, NULL, 0) == STALL);
+
+    CHECK(control_read(0x80, REQ_GET_STATUS, 0, 0, 2, buf) == 2);
+    CHECK(buf[0] == 0 && buf[1] == 0);
+    CHECK(control_read(0x81, REQ_GET_INTERFACE, 0, 0, 1, buf) == 1);
+    CHECK(buf[0] == 0);
+
+    /* what Linux usbhid sends while probing */
+    CHECK(control_write(0x21, HID_SET_IDLE, 0, 0, NULL, 0) == ACK);
+
+    /* a second reset (the OS re-enumerating) starts from scratch */
+    bus_reset();
+    CHECK(USB_DEV_AD == 0);
+    CHECK(control_read(0x80, REQ_GET_CONFIGURATION, 0, 0, 1, buf) == 1);
+    CHECK(buf[0] == 0);
+}
+
+static void test_endpoint_halt(void)
+{
+    uint8_t buf[8];
+
+    CHECK(control_write(0x02, REQ_SET_FEATURE, 0, 0x81, NULL, 0) == ACK);
+    CHECK((UEP1_CTRL & MASK_UEP_T_RES) == UEP_T_RES_STALL);
+    CHECK(control_read(0x82, REQ_GET_STATUS, 0, 0x81, 2, buf) == 2);
+    CHECK(buf[0] == 1);
+    CHECK(control_write(0x02, REQ_CLEAR_FEATURE, 0, 0x81, NULL, 0) == ACK);
+    CHECK((UEP1_CTRL & MASK_UEP_T_RES) == UEP_T_RES_NAK);
+    CHECK(control_read(0x82, REQ_GET_STATUS, 0, 0x81, 2, buf) == 2);
+    CHECK(buf[0] == 0);
+    /* remote wakeup is not supported */
+    CHECK(control_write(0x00, REQ_SET_FEATURE, 1, 0, NULL, 0) == STALL);
+}
+
+static void test_output_report(void)
+{
+    uint8_t state = 0x14;
+
+    usb_events = 0;
+    CHECK(control_write(0x21, HID_SET_REPORT, HID_REPORT_OUTPUT << 8, 0,
+                        &state, 1) == ACK);
+    CHECK(usb_events == USB_EVT_STATE);
+    CHECK(usb_rx_state == 0x14);
+
+    /* every value of the byte arrives unchanged */
+    for (int value = 0; value < 256; value++) {
+        state = (uint8_t)value;
+        usb_events = 0;
+        CHECK(control_write(0x21, HID_SET_REPORT, HID_REPORT_OUTPUT << 8, 0,
+                            &state, 1) == ACK);
+        CHECK(usb_events == USB_EVT_STATE && usb_rx_state == value);
+    }
+
+    /* an Input report does not exist */
+    usb_events = 0;
+    CHECK(control_write(0x21, HID_SET_REPORT, 1 << 8, 0, &state, 1) == STALL);
+    CHECK(usb_events == 0);
+}
+
+static void test_repeated_data_packet_is_ignored(void)
+{
+    uint8_t packet[EP0_SIZE];
+    uint8_t first = 0x01;
+    uint8_t wrong = 0x04;
+    int toggle;
+
+    usb_events = 0;
+    host_setup(0x21, HID_SET_REPORT, HID_REPORT_OUTPUT << 8, 0, 1);
+    /* a DATA0 packet where DATA1 is expected is a stale repeat */
+    CHECK(host_out(&wrong, 1, 0) == ACK);
+    CHECK(usb_events == 0);
+    CHECK(host_in(packet, &toggle) == NAK); /* still waiting for the data */
+    CHECK(host_out(&first, 1, 1) == ACK);
+    CHECK(usb_events == USB_EVT_STATE && usb_rx_state == 0x01);
+    CHECK(host_in(packet, &toggle) == 0);
+}
+
+static void test_feature_report(void)
+{
+    uint8_t buf[16];
+    uint8_t report[FEATURE_REPORT_SIZE] = { 0 };
+
+    /* GET returns what the main loop left in usb_feature */
+    for (int i = 0; i < FEATURE_REPORT_SIZE; i++) {
+        usb_feature[i] = (uint8_t)(0xA0 + i);
+    }
+    CHECK(control_read(0xA1, HID_GET_REPORT, HID_REPORT_FEATURE << 8, 0,
+                       FEATURE_REPORT_SIZE, buf) == FEATURE_REPORT_SIZE);
+    CHECK(memcmp(buf, usb_feature, FEATURE_REPORT_SIZE) == 0);
+    /* hidraw may ask for more than the report is long */
+    CHECK(control_read(0xA1, HID_GET_REPORT, HID_REPORT_FEATURE << 8, 0, 64,
+                       buf) == FEATURE_REPORT_SIZE);
+    /* the Output report can be read back too */
+    CHECK(control_read(0xA1, HID_GET_REPORT, HID_REPORT_OUTPUT << 8, 0, 1,
+                       buf) == 1);
+    CHECK(buf[0] == usb_feature[FEAT_STATE]);
+    CHECK(control_read(0xA1, HID_GET_REPORT, 1 << 8, 0, 1, buf) == STALL);
+
+    /* SET carries brightness and timeout */
+    report[FEAT_BRIGHTNESS] = 77;
+    report[FEAT_TIMEOUT_L] = 0x2C;
+    report[FEAT_TIMEOUT_H] = 0x01; /* 300 s */
+    usb_events = 0;
+    CHECK(control_write(0x21, HID_SET_REPORT, HID_REPORT_FEATURE << 8, 0,
+                        report, FEATURE_REPORT_SIZE) == ACK);
+    CHECK(usb_events == USB_EVT_CONFIG);
+    CHECK(usb_rx_brightness == 77 && usb_rx_timeout == 300);
+
+    /* writing back what was read must not do anything surprising */
+    memcpy(report, usb_feature, FEATURE_REPORT_SIZE);
+    usb_feature[FEAT_PROTOCOL] = PROTOCOL_VERSION;
+    usb_feature[FEAT_COMMAND] = 0;
+    memcpy(report, usb_feature, FEATURE_REPORT_SIZE);
+    usb_events = 0;
+    CHECK(control_write(0x21, HID_SET_REPORT, HID_REPORT_FEATURE << 8, 0,
+                        report, FEATURE_REPORT_SIZE) == ACK);
+    CHECK(usb_events == USB_EVT_CONFIG);
+
+    /* a report too long for one packet is refused */
+    CHECK(control_write(0x21, HID_SET_REPORT, HID_REPORT_FEATURE << 8, 0,
+                        report, 0) == ACK); /* wLength 0: nothing to do */
+    host_setup(0x21, HID_SET_REPORT, HID_REPORT_FEATURE << 8, 0, 9);
+    CHECK(host_out(report, 8, 1) == STALL);
+}
+
+static void test_bootloader_request(void)
+{
+    uint8_t packet[EP0_SIZE];
+    uint8_t report[FEATURE_REPORT_SIZE] = { 0 };
+    int toggle;
+
+    report[FEAT_BRIGHTNESS] = 32;
+    report[FEAT_TIMEOUT_L] = 60;
+
+    /* half the magic is not enough */
+    report[FEAT_COMMAND] = BOOTLOADER_MAGIC_7;
+    usb_events = 0;
+    CHECK(control_write(0x21, HID_SET_REPORT, HID_REPORT_FEATURE << 8, 0,
+                        report, FEATURE_REPORT_SIZE) == ACK);
+    CHECK(!(usb_events & USB_EVT_BOOTLOADER));
+
+    /* the full magic: reported only once the host has its status packet,
+     * so the transfer ends cleanly before the device drops off the bus */
+    report[FEAT_PROTOCOL] = BOOTLOADER_MAGIC_6;
+    usb_events = 0;
+    host_setup(0x21, HID_SET_REPORT, HID_REPORT_FEATURE << 8, 0,
+               FEATURE_REPORT_SIZE);
+    CHECK(host_out(report, FEATURE_REPORT_SIZE, 1) == ACK);
+    CHECK(!(usb_events & USB_EVT_BOOTLOADER));
+    CHECK(host_in(packet, &toggle) == 0);
+    CHECK(usb_events & USB_EVT_BOOTLOADER);
+
+    /* a request abandoned before its status stage does not fire later */
+    usb_events = 0;
+    host_setup(0x21, HID_SET_REPORT, HID_REPORT_FEATURE << 8, 0,
+               FEATURE_REPORT_SIZE);
+    CHECK(host_out(report, FEATURE_REPORT_SIZE, 1) == ACK);
+    CHECK(control_write(0x21, HID_SET_IDLE, 0, 0, NULL, 0) == ACK);
+    CHECK(!(usb_events & USB_EVT_BOOTLOADER));
+}
+
+static void test_reset_and_suspend(void)
+{
+    usb_events = 0;
+    bus_reset();
+    CHECK(usb_events == USB_EVT_LINK);
+    CHECK(usb_suspended == 0);
+
+    /* the bus goes quiet */
+    usb_events = 0;
+    USB_MIS_ST = bUMS_SUSPEND;
+    UIF_SUSPEND = 1;
+    usb_isr();
+    CHECK(UIF_SUSPEND == 0);
+    CHECK(usb_suspended == 1);
+    CHECK(usb_events == 0);
+
+    /* and wakes up without a reset: the lamp starts over */
+    USB_MIS_ST = 0;
+    UIF_SUSPEND = 1;
+    usb_isr();
+    CHECK(usb_suspended == 0);
+    CHECK(usb_events == USB_EVT_LINK);
+
+    /* a reset while suspended wakes it too */
+    USB_MIS_ST = bUMS_SUSPEND;
+    UIF_SUSPEND = 1;
+    usb_isr();
+    CHECK(usb_suspended == 1);
+    USB_MIS_ST = 0;
+    bus_reset();
+    CHECK(usb_suspended == 0);
+}
+
+static void test_garbage(void)
+{
+    uint8_t packet[EP0_SIZE];
+    int toggle;
+
+    /* a SETUP packet of the wrong size */
+    memset(ep0_buf, 0, sizeof(ep0_buf));
+    USB_RX_LEN = 3;
+    transfer_interrupt(UIS_TOKEN_SETUP);
+    CHECK(host_in(packet, &toggle) == STALL);
+
+    /* vendor request */
+    CHECK(control_write(0x40, 0x55, 0, 0, NULL, 0) == STALL);
+    /* class request to something that is not the interface */
+    CHECK(control_write(0x22, HID_SET_REPORT, HID_REPORT_OUTPUT << 8, 0,
+                        packet, 1) == STALL);
+    /* unexpected OUT while idle is swallowed */
+    bus_reset();
+    usb_events = 0;
+    CHECK(host_out(packet, 1, 0) == ACK);
+    CHECK(usb_events == 0);
+
+    /* every standard and class request code, with and without data:
+     * nothing may crash or leave the endpoint stuck */
+    for (int type = 0; type < 256; type++) {
+        for (int request = 0; request < 256; request++) {
+            host_setup((uint8_t)type, (uint8_t)request, 0x0300, 0, 8);
+            host_in(packet, &toggle);
+            host_out(packet, 8, 1);
+            host_in(packet, &toggle);
+        }
+    }
+    bus_reset();
+    usb_events = 0;
+    uint8_t buf[32];
+    CHECK(GET_DESCRIPTOR(DESC_DEVICE, 0, 18, buf) == 18);
+}
+
+int main(void)
+{
+    test_init();
+    test_descriptors();
+    test_zero_length_packet();
+    test_enumeration();
+    test_endpoint_halt();
+    test_output_report();
+    test_repeated_data_packet_is_ignored();
+    test_feature_report();
+    test_bootloader_request();
+    test_reset_and_suspend();
+    test_garbage();
+
+    printf("test_usb: %d checks, %d failed\n", checks, failures);
+    return failures ? 1 : 0;
+}
