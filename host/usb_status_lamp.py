@@ -4,13 +4,14 @@
 
 One file, standard library only (Python 3.8+).
 
-    usb-status-lamp set green
-    usb-status-lamp set red blink
+    usb-status-lamp set ok
+    usb-status-lamp set 4
+    usb-status-lamp patterns
     usb-status-lamp status
     usb-status-lamp run --check /usr/local/lib/usb-status-lamp/check-systemd.sh
 
-The protocol is described in docs/protocol.md. The colour and mode names
-below must match firmware/src/config.h.
+The protocol is described in docs/protocol.md. The pattern table below must
+match PATTERN_TABLE in firmware/src/config.h (the tests compare them).
 """
 
 import argparse
@@ -23,30 +24,36 @@ import subprocess
 import sys
 import time
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 # pid.codes test PID: not unique. The name is checked as well.
 USB_VID = 0x1209
 USB_PID = 0x0001
 PRODUCT_NAME = "USB Status Lamp"
 
-COLORS = {
-    "off": 0,
-    "green": 1,
-    "blue": 2,
-    "yellow": 3,
-    "red": 4,
-    "purple": 5,
-    "cyan": 6,
-    "white": 7,
-    "orange": 8,
-}
-MODES = {
-    "solid": 0,
-    "blink": 1,
-    "fast": 2,
-    "breathe": 3,
-}
+PROTOCOL_VERSION = 2
+
+# The lamp shows patterns: a colour and a way of lighting it. The host
+# writes the number of a pattern; the table itself lives in the firmware.
+# (number, name, colour, mode, meaning)
+PATTERNS = [
+    (0x00, "off", "off", "solid", "dark"),
+    (0x01, "ok", "green", "solid", "all is well"),
+    (0x02, "maintenance", "blue", "solid", "being worked on"),
+    (0x03, "warning", "yellow", "solid", "worth a look"),
+    (0x04, "error", "red", "solid", "something failed"),
+    (0x05, "critical", "red", "fast", "needs someone now"),
+    (0x06, "attention", "yellow", "blink", "needs someone soon"),
+    (0x07, "busy", "blue", "breathe", "update or backup running"),
+    (0x08, "standby", "green", "breathe", "idle, waiting"),
+    (0xFE, "boot", "white", "breathe",
+     "no word from the host yet (the lamp shows this by itself)"),
+    (0xFF, "unknown", "purple", "blink",
+     "the host went quiet (the lamp shows this by itself)"),
+]
+MODES = ("solid", "blink", "fast", "breathe")
+PATTERN_BOOT = 0xFE
+PATTERN_UNKNOWN = 0xFF
 
 OUTPUT_REPORT_SIZE = 1
 FEATURE_REPORT_SIZE = 8
@@ -60,6 +67,7 @@ FEAT_PROTOCOL = 6
 FEAT_COMMAND = 7
 FLAG_STALE = 0x01
 FLAG_BOOT = 0x02
+FLAG_UNDEFINED = 0x04
 BOOTLOADER_MAGIC = (0x07, 0xB0)  # bytes 6 and 7 of a Feature report
 
 
@@ -68,59 +76,74 @@ class LampError(Exception):
 
 
 # --------------------------------------------------------------------------
-# state byte <-> text
+# pattern number <-> text
 
 
-def encode_state(color, mode=0):
-    if not 0 <= color <= 15 or not 0 <= mode <= 15:
-        raise ValueError("color and mode must be 0..15")
-    return (mode << 4) | color
+def appearance(color, mode):
+    """What a pattern looks like, as one word: 'green', 'red-fast'."""
+    if mode == "solid" or color == "off":
+        return color
+    return "%s-%s" % (color, mode)
 
 
-def _lookup(table, word, what):
-    if word in table:
-        return table[word]
-    try:
-        value = int(word, 0)
-    except ValueError:
-        raise LampError(
-            "unknown %s %r (known: %s, or a number 0..15)"
-            % (what, word, ", ".join(table))
-        )
-    if not 0 <= value <= 15:
-        raise LampError("%s %r is out of range 0..15" % (what, word))
-    return value
+def _word(text):
+    """'red:fast', 'red fast', 'Red_Fast' and 'red-fast' are one word."""
+    return "-".join(
+        text.lower().replace(":", " ").replace("_", " ").replace("-", " ")
+        .split()
+    )
+
+
+def _names():
+    """Everything a pattern can be called -> its number.
+
+    A pattern has a name for what it means ('ok') and can also be called
+    by what it looks like ('green', 'red-fast'). When two patterns look
+    the same, the look refers to the one with the lower number.
+    """
+    names = {}
+    for number, name, color, mode, _ in PATTERNS:
+        names.setdefault(_word(appearance(color, mode)), number)
+    for number, name, color, mode, _ in PATTERNS:
+        names[_word(name)] = number
+    return names
+
+
+def find_pattern(number):
+    for row in PATTERNS:
+        if row[0] == number:
+            return row
+    return None
 
 
 def parse_state(text):
-    """Turn 'red', 'red:blink', 'red blink' or '0x14' into a state byte."""
-    words = text.replace(":", " ").replace(",", " ").lower().split()
-    if not words or len(words) > 2:
-        raise LampError("expected '<color>[:<mode>]', got %r" % text)
-    if len(words) == 1 and words[0] not in COLORS:
-        # a bare number is the whole state byte
-        try:
-            value = int(words[0], 0)
-        except ValueError:
-            raise LampError(
-                "unknown color %r (known: %s)" % (words[0], ", ".join(COLORS))
-            )
-        if not 0 <= value <= 255:
-            raise LampError("state %r is out of range 0..255" % words[0])
-        return value
-    color = _lookup(COLORS, words[0], "color")
-    mode = _lookup(MODES, words[1], "mode") if len(words) == 2 else 0
-    return encode_state(color, mode)
+    """Turn 'ok', 'green', 'red-fast', 'red:fast', '4' or '0x04' into a
+    pattern number."""
+    text = text.strip()
+    try:
+        number = int(text, 0)
+    except ValueError:
+        number = None
+    if number is not None:
+        if not 0 <= number <= 255:
+            raise LampError("pattern number %s is out of range 0..255" % text)
+        return number
+    word = _word(text)
+    names = _names()
+    if word not in names:
+        raise LampError(
+            "unknown pattern %r (known: %s; or a number 0..255)"
+            % (text, ", ".join(row[1] for row in PATTERNS))
+        )
+    return names[word]
 
 
-def describe_state(state):
-    names_c = {v: k for k, v in COLORS.items()}
-    names_m = {v: k for k, v in MODES.items()}
-    color = names_c.get(state & 0x0F, "color%d" % (state & 0x0F))
-    mode = names_m.get(state >> 4, "mode%d" % (state >> 4))
-    if mode == "solid":
-        return color
-    return "%s:%s" % (color, mode)
+def describe_state(number):
+    """'ok (1, green)', or '200 (not in the table)'."""
+    row = find_pattern(number)
+    if row is None:
+        return "%d (not in the table)" % number
+    return "%s (%d, %s)" % (row[1], number, appearance(row[2], row[3]))
 
 
 # --------------------------------------------------------------------------
@@ -236,21 +259,33 @@ class Status:
     def waiting(self):
         return bool(self.flags & FLAG_BOOT)
 
+    @property
+    def undefined(self):
+        return bool(self.flags & FLAG_UNDEFINED)
+
     def lines(self):
         if self.stale:
-            note = " (unknown: no update for %d s)" % self.timeout
+            note = ": no update for %d s" % self.timeout
+        elif self.undefined:
+            note = ": the last write is not a pattern this lamp knows"
         elif self.waiting:
-            note = " (waiting for the first update)"
+            note = ": waiting for the first update"
         else:
             note = ""
-        return [
+        lines = [
             "showing:    %s%s" % (describe_state(self.shown), note),
-            "last write: %s (0x%02x)" % (describe_state(self.state), self.state),
+            "last write: %s" % describe_state(self.state),
             "brightness: %d" % self.brightness,
             "timeout:    %s"
             % ("%d s" % self.timeout if self.timeout else "off"),
             "protocol:   %d" % self.protocol,
         ]
+        if self.protocol != PROTOCOL_VERSION:
+            lines.append(
+                "note:       this tool speaks protocol %d; pattern numbers "
+                "and names may not match the lamp" % PROTOCOL_VERSION
+            )
+        return lines
 
 
 class Lamp:
@@ -404,7 +439,8 @@ class Runner:
         self.lamp = None
 
     def step(self):
-        """One round: check, then write. Returns the state written or None."""
+        """One round: check, then write. Returns the pattern number
+        written, or None."""
         state = run_check(self.check, self.check_timeout)
         if state is None or not self._connect():
             return None
@@ -416,7 +452,7 @@ class Runner:
             self._disconnect(error)
             return None
         if state != self.last:
-            log("state: %s" % describe_state(state))
+            log("pattern: %s" % describe_state(state))
             self.last = state
         return state
 
@@ -457,11 +493,14 @@ def build_parser():
 
     p = sub.add_parser(
         "set",
-        help="show a state",
-        description="colors: %s. modes: %s. A single number is the raw "
-        "state byte." % (", ".join(COLORS), ", ".join(MODES)),
+        help="show a pattern",
+        description="PATTERN is a name (%s), what a pattern looks like "
+        "(green, red-fast, ...) or a number 0..255. See: usb-status-lamp "
+        "patterns." % ", ".join(row[1] for row in PATTERNS),
     )
-    p.add_argument("state", nargs="+", metavar="COLOR [MODE]")
+    p.add_argument("state", nargs="+", metavar="PATTERN")
+
+    p = sub.add_parser("patterns", help="list the patterns this tool knows")
 
     p = sub.add_parser("off", help="same as: set off")
 
@@ -485,9 +524,9 @@ def build_parser():
         "run",
         help="run a check command again and again and show what it prints",
         description="CHECK is run every INTERVAL seconds. It prints one "
-        "line, '<color>[:<mode>]' (for example 'green' or 'red:blink'), "
-        "and exits with 0. Anything else writes nothing, and the lamp "
-        "shows 'unknown' once its timeout is over.",
+        "line, a pattern name or number (for example 'ok' or '4'), and "
+        "exits with 0. Anything else writes nothing, and the lamp shows "
+        "'unknown' once its timeout is over.",
     )
     p.add_argument(
         "--check",
@@ -503,9 +542,9 @@ def build_parser():
     p.add_argument("--timeout", type=int, metavar="SECONDS")
     p.add_argument(
         "--exit-state",
-        metavar="STATE",
-        help="state to leave behind on SIGTERM/SIGINT (default: leave the "
-        "last one; the lamp then shows 'unknown' after its timeout)",
+        metavar="PATTERN",
+        help="pattern to leave behind on SIGTERM/SIGINT (default: leave "
+        "the last one; the lamp then shows 'unknown' after its timeout)",
     )
     return parser
 
@@ -529,13 +568,23 @@ def dispatch(args):
             print(path)
         return 0 if devices else 1
 
+    if args.command == "patterns":
+        for number, name, color, mode, meaning in PATTERNS:
+            print("%3d  0x%02X  %-12s %-14s %s"
+                  % (number, number, name, appearance(color, mode), meaning))
+        return 0
+
     if args.command == "run":
         return command_run(args)
 
     lamp = open_lamp(args.device)
     try:
         if args.command == "set":
-            lamp.write_state(parse_state(" ".join(args.state)))
+            state = parse_state(" ".join(args.state))
+            if find_pattern(state) is None:
+                log("%d is not in this tool's table; the lamp shows "
+                    "'unknown' unless its firmware has that row" % state)
+            lamp.write_state(state)
         elif args.command == "off":
             lamp.write_state(0)
         elif args.command == "status":

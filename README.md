@@ -2,7 +2,8 @@
 
 **English overview.** A status lamp the size of a nano receiver for the front USB-A port of a
 mini PC server. It shows up as a vendor-defined USB HID device (no driver), the host writes one
-byte (colour + mode), and the lamp shows it on one RGB LED. If the host stops writing, for
+byte (the number of a pattern: a colour and a way of lighting it, from a table in the firmware),
+and the lamp shows it on one RGB LED. If the host stops writing, for
 example because the OS hangs, the lamp switches to a distinct "unknown" display by itself
 instead of staying green. Everything is here: board (KiCad, the plug is the board edge), firmware
 (CH552E, SDCC), Linux host side (Python CLI, udev rule, systemd unit) and a printable case
@@ -22,20 +23,30 @@ made, flashed or printed.** Documentation is in Japanese.
 ## どういうものか
 
 - **OS からはベンダー定義の USB HID (Usage Page 0xFF00)**。ドライバは要らない
-- ホストが **1 バイト (色 + 光り方)** を書くと、その色で光る。値はマイコンの RAM にあるだけで、電源を切れば消える
+- ホストが **1 バイトの番号** を書くと、ファームの中の表でその番号に決めてある**パターン (色 + 光り方)** で光る。
+  値はマイコンの RAM にあるだけで、電源を切れば消える
 - **書き込みが途絶えると「不明」表示になる** (既定 60 秒)。OS が固まったときに緑のまま残らない
 - 基板の端がそのまま USB-A プラグ。部品は 7 個 (CH552E、WS2812B-2020、USBLC6-2SC6 ほか)
 - Linux 側は Python 1 ファイル (標準ライブラリだけ) と udev ルールと systemd サービス
 
-| 表示 | 意味 |
-|---|---|
-| ホストが書いた色 (緑 / 青 / 黄 / 赤 など、点灯・点滅・速い点滅・呼吸) | ホストが決めた状態 |
-| **紫の点滅** | **不明**: タイムアウトの時間、ホストから書き込みが無い |
-| 白の呼吸 | 起動直後: 電源が入ってから (または USB のリセット / 復帰から) まだ一度も書かれていない |
-| 消灯 | ホストが「消灯」を書いた、または USB がサスペンドしている (ホストの電源が切れている) |
+| 番号 | 名前 | 表示 | 用途 |
+|---|---|---|---|
+| 0 | `off` | 消灯 | |
+| 1 | `ok` | 緑の点灯 | 正常 |
+| 2 | `maintenance` | 青の点灯 | メンテナンス中 |
+| 3 | `warning` | 黄の点灯 | 注意 |
+| 4 | `error` | 赤の点灯 | 異常 |
+| 5 | `critical` | 赤の速い点滅 | 重大 |
+| 6 | `attention` | 黄の点滅 | 要対応 |
+| 7 | `busy` | 青の呼吸 | 更新・バックアップ中 |
+| 8 | `standby` | 緑の呼吸 | 待機 |
+| 254 | `boot` | 白の呼吸 | 起動直後: 電源が入ってから (または USB のリセット / 復帰から) まだ一度も書かれていない。ランプが自分で出す |
+| 255 | `unknown` | **紫の点滅** | **不明**: タイムアウトの時間、ホストから書き込みが無い。ランプが自分で出す。表に無い番号を書かれたときもこれ |
 
-色の番号と光り方は [docs/protocol.md](docs/protocol.md)。色の割り当て・タイムアウト・明るさの既定値は
-[`firmware/src/config.h`](firmware/src/config.h) にまとめてある。
+USB がサスペンドしているあいだ (ホストの電源が切れている) は消灯する。
+
+表は [`firmware/src/config.h`](firmware/src/config.h) の 1 か所にあり、行を足すだけでパターンを増やせる。
+タイムアウトと明るさの既定値も同じファイル。くわしくは [docs/protocol.md](docs/protocol.md)。
 
 ## 大きさ
 
@@ -64,11 +75,12 @@ sudo systemctl enable --now usb-status-lamp
 
 サービスは 20 秒ごとに判定スクリプトを動かし、その出力を色にして書く。付属の例
 ([`host/examples/check-systemd.sh`](host/examples/check-systemd.sh)) は `systemctl is-system-running` を見て、
-正常なら緑、失敗した unit があれば赤にする。判定は自分のスクリプトに差し替えられる。手で操作するなら:
+正常なら `ok` (緑)、失敗した unit があれば `error` (赤) にする。判定は自分のスクリプトに差し替えられる。手で操作するなら:
 
 ```sh
-usb-status-lamp set green
-usb-status-lamp set red blink
+usb-status-lamp set ok               # 名前で
+usb-status-lamp set 4                # 番号で (4 = error)
+usb-status-lamp patterns             # 表を見る
 usb-status-lamp status
 usb-status-lamp brightness 64
 usb-status-lamp timeout 120

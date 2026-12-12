@@ -28,11 +28,12 @@ sudo systemctl enable --now usb-status-lamp
 
 ```sh
 usb-status-lamp list                 # つながっているランプの hidraw
-usb-status-lamp set green            # 色: off green blue yellow red purple cyan white orange
-usb-status-lamp set red blink        # 光り方: solid blink fast breathe (`red:blink` とも書ける)
-usb-status-lamp set 0x14             # 数 1 つなら状態のバイトそのもの
+usb-status-lamp patterns             # パターンの表 (番号・名前・見た目)
+usb-status-lamp set ok               # 名前で: off ok maintenance warning error critical attention busy standby
+usb-status-lamp set 4                # 番号で (10 進でも 0x04 でも)
+usb-status-lamp set red-fast         # 見た目でも書ける (= critical)。red:fast や red fast も同じ
 usb-status-lamp off
-usb-status-lamp status               # いまの表示、最後に書いた値、明るさ、タイムアウト
+usb-status-lamp status               # いまの表示、最後に書いた番号、明るさ、タイムアウト、プロトコルの版
 usb-status-lamp brightness 64        # 0..255 (電源を入れ直すと既定に戻る)
 usb-status-lamp timeout 120          # 秒。0 で「不明」表示を止める
 usb-status-lamp bootloader           # ファームの書き換え用に USB ブートローダーへ
@@ -41,27 +42,30 @@ usb-status-lamp run --check CMD      # 常駐: CMD を定期的に動かして�
 
 デバイスは VID:PID と製品名で探す。決め打ちするなら `-d /dev/usb-status-lamp` か環境変数 `USB_STATUS_LAMP_DEVICE`。
 
-**`set` で書いた色は、書き続けないとタイムアウト (既定 60 秒) で「不明」に変わる。**
+**`set` で書いたパターンは、書き続けないとタイムアウト (既定 60 秒) で「不明」に変わる。**
 手で試すだけなら `usb-status-lamp timeout 0` で止められる。
+
+パターンの表はランプのファームの中にあり、コマンドは同じ表の写しを持っている ([../docs/protocol.md](../docs/protocol.md))。
+コマンドが知らない番号も書ける (注意が出る)。ランプが知らない番号は「不明」の表示になり、`status` がそう言う。
 
 ## 判定を差し替える
 
 `run` は `--interval` 秒 (既定 20) ごとに `--check` のコマンドを動かす。決まりは 1 つだけ:
 
-> **1 行目に `<色>[:<光り方>]` を出して、0 で終わる。**
+> **1 行目にパターンの名前か番号を出して、0 で終わる。** (例: `ok`、`error`、`4`)
 
-それ以外 (0 以外で終わる、何も出さない、知らない色、10 秒で終わらない) のときは何も書かない。
+それ以外 (0 以外で終わる、何も出さない、知らない名前、10 秒で終わらない) のときは何も書かない。
 するとランプは自分のタイムアウトで「不明」になる。判定が壊れたときと、マシンが固まったときとで、同じ表示になる。
 
-例 ([`examples/check-systemd.sh`](examples/check-systemd.sh)): `systemctl is-system-running` の結果を色にする。
+例 ([`examples/check-systemd.sh`](examples/check-systemd.sh)): `systemctl is-system-running` の結果をパターンにする。
 
 | systemd の状態 | 表示 |
 |---|---|
-| `running` | 緑 |
-| `degraded` (失敗した unit がある。`systemctl --failed` で見られる) | 赤 |
-| `starting` / `initializing` | 青の呼吸 |
-| `stopping` | 黄の点滅 |
-| `maintenance` | 黄 |
+| `running` | `ok` (緑) |
+| `degraded` (失敗した unit がある。`systemctl --failed` で見られる) | `error` (赤) |
+| `starting` / `initializing` | `busy` (青の呼吸) |
+| `stopping` | `attention` (黄の点滅) |
+| `maintenance` (rescue / emergency) | `maintenance` (青) |
 | それ以外・`systemctl` が失敗 | 書かない (→「不明」) |
 
 自分の判定を使うには、スクリプトを書いて unit の `ExecStart` を上書きする:
@@ -80,7 +84,7 @@ ExecStart=/usr/local/bin/usb-status-lamp run --interval 20 --check /usr/local/li
 デバイスや書き込みを必要とするなら、unit の制限 (`ProtectSystem=` など) も合わせて緩める。
 
 `run` のほかの引数: `--brightness` / `--timeout` (ランプがつながるたびに設定し直す)、
-`--exit-state` (止めるときに書く状態。既定では何も書かず、ランプはタイムアウトで「不明」になる)。
+`--exit-state` (止めるときに書くパターン。既定では何も書かず、ランプはタイムアウトで「不明」になる)。
 
 ## 安全のために
 
@@ -94,4 +98,4 @@ hidraw に書ける人は、ランプをブートローダーに切り替えて�
 make test
 ```
 
-実機も root も要らない。ファームのヘッダを読んで、色の番号やレポートの並びがファームと合っているかも確かめる。
+実機も root も要らない。ファームのヘッダを読んで、パターンの表やレポートの並びがファームと合っているかも確かめる。

@@ -14,9 +14,17 @@ make flash-ch55xtool
 
 ## 変えたくなるところ
 
-色の割り当て、既定の明るさ (32/255) とタイムアウト (60 秒)、「不明」と「起動直後」の表示、USB の VID/PID と文字列は
-すべて [`src/config.h`](src/config.h) にある。色の名前を変えたら [`../host/usb_status_lamp.py`](../host/usb_status_lamp.py) の
-`COLORS` も合わせる (ずれるとホスト側のテストが落ちる)。
+パターンの表 (番号 → 色と光り方)、既定の明るさ (32/255) とタイムアウト (60 秒)、「不明」と「起動直後」に使う番号、
+USB の VID/PID と文字列はすべて [`src/config.h`](src/config.h) にある。
+
+パターンを増やすには `PATTERN_TABLE` に 1 行足す。ほかは触らなくてよい:
+
+```c
+PATTERN(0x09, backup_failed, ORANGE, BLINK)   /* 番号, 名前, 色 (COLOR_*), 光り方 (MODE_*) */
+```
+
+表を変えたら [`../host/usb_status_lamp.py`](../host/usb_status_lamp.py) の `PATTERNS` も合わせる (ずれるとホスト側のテストが落ちる)。
+0〜4 (消灯・緑・青・黄・赤の点灯) と 0xFE / 0xFF (起動直後・不明) はテストが見張っている。
 
 ## 構成
 
