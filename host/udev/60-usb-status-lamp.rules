@@ -1,0 +1,18 @@
+# usb-status-lamp: let the service (and members of the usb-status-lamp group)
+# use the lamp without root.
+#
+# Install:  /etc/udev/rules.d/60-usb-status-lamp.rules
+#           udevadm control --reload && udevadm trigger
+#
+# 1209:0001 is the pid.codes test PID, which other prototypes may use too,
+# so the product string is matched as well.
+#
+# Do not open this up to everybody (MODE 0666): whoever can write to the
+# hidraw node can also restart the lamp into its USB bootloader and replace
+# the firmware.
+
+# The hidraw node, and a stable name for it: /dev/usb-status-lamp
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="0001", ATTRS{product}=="USB Status Lamp", GROUP="usb-status-lamp", MODE="0660", SYMLINK+="usb-status-lamp"
+
+# Never autosuspend the lamp: a suspended lamp is dark.
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1209", ATTR{idProduct}=="0001", ATTR{product}=="USB Status Lamp", TEST=="power/control", ATTR{power/control}="on"
