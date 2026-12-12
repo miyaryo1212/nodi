@@ -402,15 +402,28 @@ def find_devices(sys_root="/sys", dev_root="/dev"):
     return found
 
 
-def open_lamp(device=None):
+def choose_device(device=None, devices=None):
+    """The hidraw path to use: the one given, else $USB_STATUS_LAMP_DEVICE,
+    else the only lamp plugged in. With several lamps there is no telling
+    which one is meant, so one has to be named."""
     if device is None:
         device = os.environ.get("USB_STATUS_LAMP_DEVICE")
-    if device is None:
+    if device is not None:
+        return device
+    if devices is None:
         devices = find_devices()
-        if not devices:
-            raise LampError("no USB status lamp found")
-        device = devices[0]
-    return Lamp(HidrawTransport(device))
+    if not devices:
+        raise LampError("no USB status lamp found")
+    if len(devices) > 1:
+        raise LampError(
+            "%d USB status lamps found (%s): say which one with -d or "
+            "$USB_STATUS_LAMP_DEVICE" % (len(devices), ", ".join(devices))
+        )
+    return devices[0]
+
+
+def open_lamp(device=None):
+    return Lamp(HidrawTransport(choose_device(device)))
 
 
 # --------------------------------------------------------------------------
@@ -637,12 +650,20 @@ class Runner:
     def _connect(self):
         if self.lamp is not None:
             return True
+        lamp = None
         try:
             lamp = self.opener(self.device)
             if self.limit is not None or self.timeout is not None:
                 # the settings are volatile: apply them on every (re)connect
                 lamp.configure(self.limit, self.timeout)
         except (LampError, OSError) as error:
+            if lamp is not None:
+                # opened but not usable: do not leave the descriptor behind,
+                # this is retried every round for as long as we run
+                try:
+                    lamp.close()
+                except OSError:
+                    pass
             if not self.reported_missing:
                 log("%s; will keep trying" % error)
                 self.reported_missing = True

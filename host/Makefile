@@ -2,9 +2,11 @@
 #
 #   make test             run the tests (no hardware, no root)
 #   sudo make install     CLI, example check, udev rule, service account, unit
-#   sudo make uninstall
+#   sudo make uninstall   stop the service and remove exactly those files
 #
-# `install` does not enable the service; see README.md.
+# `install` does not enable the service; see README.md. `uninstall` removes
+# only what `install` put there: anything else in the same directories (your
+# own check script, a systemd drop-in) is left alone.
 #
 # SPDX-License-Identifier: MIT
 
@@ -39,8 +41,18 @@ ifeq ($(DESTDIR),)
 endif
 
 uninstall:
+ifeq ($(DESTDIR),)
+	-systemctl disable --now usb-status-lamp.service
+endif
 	rm -f $(BINDIR)/usb-status-lamp
-	rm -rf $(LIBDIR)
+	rm -f $(LIBDIR)/check-systemd.sh
+	-rmdir $(LIBDIR) 2>/dev/null
 	rm -f $(UDEVDIR)/60-usb-status-lamp.rules
 	rm -f $(SYSUSERS)/usb-status-lamp.conf
 	rm -f $(UNITDIR)/usb-status-lamp.service
+ifeq ($(DESTDIR),)
+	systemctl daemon-reload
+	udevadm control --reload
+	@echo "removed. The account and group 'usb-status-lamp' are left in place;"
+	@echo "remove them with: userdel usb-status-lamp"
+endif

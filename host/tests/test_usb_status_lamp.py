@@ -425,6 +425,43 @@ class FindDevicesTest(unittest.TestCase):
             self.assertEqual(usl.find_devices(root, "/dev"), [])
 
 
+class ChooseDeviceTest(unittest.TestCase):
+    def setUp(self):
+        self.saved = os.environ.pop("USB_STATUS_LAMP_DEVICE", None)
+        self.addCleanup(self.restore)
+
+    def restore(self):
+        os.environ.pop("USB_STATUS_LAMP_DEVICE", None)
+        if self.saved is not None:
+            os.environ["USB_STATUS_LAMP_DEVICE"] = self.saved
+
+    def test_the_only_lamp_is_used(self):
+        self.assertEqual(usl.choose_device(None, ["/dev/hidraw3"]), "/dev/hidraw3")
+
+    def test_no_lamp(self):
+        with self.assertRaises(usl.LampError) as caught:
+            usl.choose_device(None, [])
+        self.assertIn("no USB status lamp", str(caught.exception))
+
+    def test_several_lamps_need_a_choice(self):
+        # never silently the first one
+        with self.assertRaises(usl.LampError) as caught:
+            usl.choose_device(None, ["/dev/hidraw3", "/dev/hidraw7"])
+        message = str(caught.exception)
+        self.assertIn("2 USB status lamps", message)
+        self.assertIn("/dev/hidraw3", message)
+        self.assertIn("/dev/hidraw7", message)
+        self.assertIn("-d", message)
+
+    def test_an_explicit_choice_wins(self):
+        both = ["/dev/hidraw3", "/dev/hidraw7"]
+        self.assertEqual(usl.choose_device("/dev/hidraw7", both), "/dev/hidraw7")
+        os.environ["USB_STATUS_LAMP_DEVICE"] = "/dev/hidraw3"
+        self.assertEqual(usl.choose_device(None, both), "/dev/hidraw3")
+        # the option beats the environment
+        self.assertEqual(usl.choose_device("/dev/hidraw7", both), "/dev/hidraw7")
+
+
 class LampTest(unittest.TestCase):
     def setUp(self):
         self.device = FakeLampDevice()
@@ -701,6 +738,46 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual((self.device.limit, self.device.timeout), (50, 120))
         self.assertEqual(self.opens, 2)
 
+    def test_a_lamp_that_opens_but_cannot_be_set_up_is_closed(self):
+        # configure() fails after the open succeeded
+        def broken(report):
+            raise OSError(5, "Input/output error")
+
+        self.device.set_feature = broken
+        runner = self.runner("echo ok", limit=50)
+        for _ in range(5):
+            light, _, _ = quiet(runner.step)
+            self.assertIsNone(light)
+            self.assertTrue(self.device.closed)
+            self.device.closed = False
+        self.assertEqual(self.opens, 5)
+        self.assertIsNone(runner.lamp)
+        self.assertEqual(self.device.writes, [])
+        # once it works again, the runner carries on
+        del self.device.set_feature
+        light, _, err = quiet(runner.step)
+        self.assertEqual(light, usl.parse_light("ok"))
+        self.assertEqual(self.device.limit, 50)
+        self.assertIn("lamp found", err)
+
+    def test_failed_setup_does_not_leak_file_descriptors(self):
+        # the real transport on a plain file: open works, the HID ioctl of
+        # configure() does not
+        node = os.path.join(self.tmp.name, "hidraw0")
+        open(node, "wb").close()
+
+        def count():
+            return len(os.listdir("/proc/self/fd"))
+
+        runner = usl.Runner(self.script("echo ok"), limit=50, device=node,
+                            sleep=lambda seconds: None)
+        quiet(runner.step)
+        before = count()
+        for _ in range(20):
+            light, _, _ = quiet(runner.step)
+            self.assertIsNone(light)
+        self.assertEqual(count(), before)
+
     def test_loop_stops_and_leaves_exit_state(self):
         sleeps = []
         runner = self.runner("echo ok", interval=20)
@@ -821,6 +898,75 @@ class CommandLineTest(unittest.TestCase):
             code, _, err = quiet(usl.main, ["run"] + extra)
             self.assertEqual(code, 1, extra)
             self.assertTrue(err, extra)
+
+
+class InstallTest(unittest.TestCase):
+    """`make install` and `make uninstall` into a scratch directory."""
+
+    HOST = os.path.dirname(HERE)
+
+    def make(self, target, destdir):
+        import subprocess
+        return subprocess.run(
+            ["make", "-C", self.HOST, target, "DESTDIR=" + destdir],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            universal_newlines=True,
+        )
+
+    def files(self, root):
+        found = []
+        for directory, _, names in os.walk(root):
+            for name in names:
+                found.append(os.path.relpath(os.path.join(directory, name), root))
+        return sorted(found)
+
+    def test_uninstall_removes_only_what_install_put_there(self):
+        import shutil
+        if shutil.which("make") is None:
+            self.skipTest("make not available")
+        with tempfile.TemporaryDirectory() as root:
+            result = self.make("install", root)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            installed = self.files(root)
+            self.assertEqual(installed, [
+                "etc/systemd/system/usb-status-lamp.service",
+                "etc/sysusers.d/usb-status-lamp.conf",
+                "etc/udev/rules.d/60-usb-status-lamp.rules",
+                "usr/local/bin/usb-status-lamp",
+                "usr/local/lib/usb-status-lamp/check-systemd.sh",
+            ])
+            # things the user added next to them
+            mine = [
+                "usr/local/lib/usb-status-lamp/my-check.sh",
+                "etc/usb-status-lamp/my-check.sh",
+                "etc/systemd/system/usb-status-lamp.service.d/override.conf",
+                "etc/udev/rules.d/99-local.rules",
+            ]
+            for path in mine:
+                full = os.path.join(root, path)
+                os.makedirs(os.path.dirname(full), exist_ok=True)
+                with open(full, "w") as handle:
+                    handle.write("mine\n")
+
+            result = self.make("uninstall", root)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertEqual(self.files(root), sorted(mine))
+
+            # with nothing of the user's in it, the directory goes too
+            os.remove(os.path.join(root, mine[0]))
+            self.make("install", root)
+            result = self.make("uninstall", root)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertFalse(os.path.exists(
+                os.path.join(root, "usr/local/lib/usb-status-lamp")))
+            # and uninstalling twice is not an error
+            self.assertEqual(self.make("uninstall", root).returncode, 0)
+
+    def test_unit_runs_the_installed_files(self):
+        with open(os.path.join(self.HOST, "systemd", "usb-status-lamp.service")) as handle:
+            unit = handle.read()
+        self.assertIn("/usr/local/bin/usb-status-lamp run", unit)
+        self.assertIn("/usr/local/lib/usb-status-lamp/check-systemd.sh", unit)
 
 
 class ExampleCheckTest(unittest.TestCase):

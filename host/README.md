@@ -22,7 +22,25 @@ sudo systemctl enable --now usb-status-lamp
 | `/etc/systemd/system/usb-status-lamp.service` | サービス |
 
 自分のユーザーで CLI を使うなら `sudo usermod -aG usb-status-lamp $USER` (入り直しが要る)。
-外すときは `sudo make uninstall`。
+
+### 外す
+
+```sh
+sudo make uninstall
+```
+
+これは次のことをする:
+
+1. サービスを止めて無効にする (`systemctl disable --now usb-status-lamp`)
+2. `make install` が置いた 5 つのファイル (上の表) **だけ**を消す。同じディレクトリにある自分のファイルには触らない
+   (`/usr/local/lib/usb-status-lamp/` は、空になったときだけ消す)
+3. systemd と udev に読み直させる
+
+残るもの (要らなければ手で消す): サービス用のユーザーとグループ (`sudo userdel usb-status-lamp`)、
+`systemctl edit` で作った上書き (`/etc/systemd/system/usb-status-lamp.service.d/`)、自分の判定スクリプト。
+
+`make` を使わずに外すなら、`sudo systemctl disable --now usb-status-lamp` のあと、上の表の 5 つのファイルを消して
+`sudo systemctl daemon-reload && sudo udevadm control --reload`。
 
 ## コマンド
 
@@ -41,7 +59,10 @@ usb-status-lamp bootloader           # ファームの書き換え用に USB ブ
 usb-status-lamp run --check CMD      # 常駐: CMD を定期的に動かして、その出力のとおりに書く
 ```
 
-デバイスは VID:PID と製品名で探す。決め打ちするなら `-d /dev/usb-status-lamp` か環境変数 `USB_STATUS_LAMP_DEVICE`。
+デバイスは VID:PID と製品名で探す。**ランプが 2 台以上つながっているときは、どれを使うか指定しないとエラーになる**
+(黙って 1 台目を選ぶことはしない)。指定は `-d /dev/hidrawN` か環境変数 `USB_STATUS_LAMP_DEVICE`。
+`usb-status-lamp list` で一覧が出る。1 台だけなら udev ルールが作る `/dev/usb-status-lamp` も使える
+(2 台以上あると、この名前は最後に見つかった 1 台を指す)。
 
 **`set` で書いた表示は、書き続けないとタイムアウト (既定 60 秒) で「不明」に変わる。**
 手で試すだけなら `usb-status-lamp timeout 0` で止められる。
@@ -109,20 +130,29 @@ usb-status-lamp limit 128    # 朝
 | `maintenance` (rescue / emergency) | `maintenance` (青) |
 | それ以外・`systemctl` が失敗 | 書かない (→「不明」) |
 
-自分の判定を使うには、スクリプトを書いて unit の `ExecStart` を上書きする:
+自分の判定を使うには、スクリプトを**インストール先の外** (たとえば `/etc/usb-status-lamp/`) に置いて、
+unit の `ExecStart` を上書きする:
 
 ```sh
+sudo install -D -m 0755 my-check.sh /etc/usb-status-lamp/my-check.sh
 sudo systemctl edit usb-status-lamp
 ```
 
 ```ini
 [Service]
 ExecStart=
-ExecStart=/usr/local/bin/usb-status-lamp run --interval 20 --check /usr/local/lib/usb-status-lamp/my-check.sh
+ExecStart=/usr/local/bin/usb-status-lamp run --interval 20 --check /etc/usb-status-lamp/my-check.sh
 ```
 
-サービスは権限のないユーザーで動き、`/dev` は hidraw だけ見える設定にしてある。判定スクリプトがほかの
-デバイスや書き込みを必要とするなら、unit の制限 (`ProtectSystem=` など) も合わせて緩める。
+`/usr/local/lib/usb-status-lamp/` は付属の例の置き場所なので、自分のスクリプトはそこに置かない
+(`make uninstall` は自分のファイルを消さないが、付属の例は `make install` のたびに上書きされる)。
+
+サービスは権限のないユーザー `usb-status-lamp` で動く。unit の `DevicePolicy=closed` と `DeviceAllow=char-hidraw rw`
+は、デバイスのうち **hidraw という種類全体** (ランプ以外の HID 機器の hidraw も含む) への道を開けているだけで、
+ランプ 1 台に絞ってはいない。実際に開けるのがランプだけなのは、ファイルの権限による: udev ルールがランプの hidraw を
+`usb-status-lamp` グループに渡し、ほかの hidraw は root のものだから。このユーザーをほかのグループに入れたり、
+ほかの hidraw の権限を緩めたりすると、その分も見えるようになる。
+判定スクリプトがほかのデバイスや書き込みを必要とするなら、unit の制限 (`ProtectSystem=` など) も合わせて緩める。
 
 `run` のほかの引数: `--limit` / `--timeout` (ランプがつながるたびに設定し直す)、
 `--exit-state` (止めるときに書く表示。`set` と同じ書き方。既定では何も書かず、ランプはタイムアウトで「不明」になる)。
