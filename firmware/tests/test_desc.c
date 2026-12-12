@@ -156,7 +156,7 @@ int main(void)
     /* what the protocol document promises */
     CHECK(REPORT_ID_ANSI == 1 && ANSI_REPORT_SIZE == 2);
     CHECK(REPORT_ID_RGB == 2 && RGB_REPORT_SIZE == 5);
-    CHECK(REPORT_ID_FEATURE == 3 && FEATURE_REPORT_SIZE == 14);
+    CHECK(REPORT_ID_FEATURE == 3 && FEATURE_REPORT_SIZE == 16);
     /* every report fits in one endpoint 0 packet (usb.c relies on it), and
      * the packet size is one USB allows for a full-speed device */
     CHECK(ANSI_REPORT_SIZE <= EP0_SIZE && RGB_REPORT_SIZE <= EP0_SIZE &&
@@ -167,8 +167,12 @@ int main(void)
           FEAT_IGNORED == 3 && FEAT_MODE == 4 && FEAT_LAST == 5 &&
           FEAT_R == 6 && FEAT_G == 7 && FEAT_B == 8 && FEAT_LIMIT == 9 &&
           FEAT_TIMEOUT_L == 10 && FEAT_TIMEOUT_H == 11 &&
-          FEAT_COMMAND_A == 12 && FEAT_COMMAND_B == 13);
-    CHECK(FEAT_COMMAND_B == FEATURE_REPORT_SIZE - 1);
+          FEAT_COMMAND_A == 12 && FEAT_COMMAND_B == 13 &&
+          FEAT_STACK_USED == 14 && FEAT_STACK_TOTAL == 15);
+    CHECK(FEAT_STACK_TOTAL == FEATURE_REPORT_SIZE - 1);
+    /* the report only grows at the end: what a reader of the first 14
+     * bytes relies on has not moved */
+    CHECK(FEATURE_REPORT_MIN == 14 && FEAT_COMMAND_B == FEATURE_REPORT_MIN - 1);
 
     /* strings: plain ASCII, short enough for a one-byte bLength */
     CHECK(sizeof(str_manufacturer) - 1 <= 126);

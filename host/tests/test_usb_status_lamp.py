@@ -35,6 +35,7 @@ class FakeLampDevice:
         self.ignored = 0
         self.limit = 128
         self.timeout = 60
+        self.stack = (42, 138)
         self.writes = []
         self.bootloader = False
         self.unplugged = False
@@ -79,6 +80,8 @@ class FakeLampDevice:
                 self.timeout >> 8,
                 0,
                 0,
+                self.stack[0],
+                self.stack[1],
             ]
         )
         return report[:length]
@@ -86,7 +89,7 @@ class FakeLampDevice:
     def set_feature(self, report):
         if self.unplugged:
             raise OSError(19, "No such device")
-        assert len(report) == usl.FEATURE_REPORT_SIZE
+        assert usl.FEATURE_REPORT_MIN <= len(report) <= usl.FEATURE_REPORT_SIZE
         assert report[usl.FEAT_ID] == usl.REPORT_ID_FEATURE
         self.limit = report[usl.FEAT_LIMIT]
         self.timeout = report[usl.FEAT_TIMEOUT_L] | (report[usl.FEAT_TIMEOUT_H] << 8)
@@ -309,11 +312,13 @@ class FirmwareAgreementTest(unittest.TestCase):
                     "FEAT_FLAGS", "FEAT_IGNORED", "FEAT_MODE", "FEAT_LAST",
                     "FEAT_R", "FEAT_G", "FEAT_B", "FEAT_LIMIT",
                     "FEAT_TIMEOUT_L", "FEAT_TIMEOUT_H", "FEAT_COMMAND_A",
-                    "FEAT_COMMAND_B"]:
+                    "FEAT_COMMAND_B", "FEAT_STACK_USED", "FEAT_STACK_TOTAL",
+                    "FEATURE_REPORT_MIN"]:
             self.assertEqual(protocol[key], getattr(usl, key), key)
         self.assertEqual(protocol["LAMP_FLAG_STALE"], usl.FLAG_STALE)
         self.assertEqual(protocol["LAMP_FLAG_BOOT"], usl.FLAG_BOOT)
         self.assertEqual(protocol["LAMP_FLAG_IGNORED"], usl.FLAG_IGNORED)
+        self.assertEqual(protocol["LAMP_FLAG_STACK_LOW"], usl.FLAG_STACK_LOW)
         self.assertEqual(
             (protocol["BOOTLOADER_MAGIC_A"], protocol["BOOTLOADER_MAGIC_B"]),
             usl.BOOTLOADER_MAGIC,
@@ -359,7 +364,7 @@ class HidrawTest(unittest.TestCase):
         # values of HIDIOCSFEATURE(9) / HIDIOCGFEATURE(9) from <linux/hidraw.h>
         self.assertEqual(usl.HIDIOCSFEATURE(9), 0xC0094806)
         self.assertEqual(usl.HIDIOCGFEATURE(9), 0xC0094807)
-        self.assertEqual(usl.HIDIOCGFEATURE(usl.FEATURE_REPORT_SIZE), 0xC00E4807)
+        self.assertEqual(usl.HIDIOCGFEATURE(usl.FEATURE_REPORT_SIZE), 0xC0104807)
 
     def test_write_starts_with_the_report_id(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -439,9 +444,45 @@ class LampTest(unittest.TestCase):
         self.assertIn("last write:       nothing yet", text)
         self.assertIn("brightness limit: 128 of 255", text)
         self.assertIn("timeout:          60 s", text)
+        self.assertIn("stack:            42/138 bytes\n", text)
         self.assertIn("protocol:         3", text)
         self.assertNotIn("ignored", text)
         self.assertNotIn("note:", text)
+        self.assertNotIn("LOW", text)
+
+    def test_status_shows_the_stack(self):
+        self.device.stack = (57, 138)
+        status = self.lamp.status()
+        self.assertEqual((status.stack_used, status.stack_total), (57, 138))
+        self.assertFalse(status.stack_low)
+        self.assertIn("stack:            57/138 bytes\n", self.status_text())
+        # the firmware raises a flag when little is left; the tool shows it
+        self.device.stack = (130, 138)
+        self.device.flags |= usl.FLAG_STACK_LOW
+        self.assertTrue(self.lamp.status().stack_low)
+        self.assertIn("stack:            130/138 bytes (LOW", self.status_text())
+        # the other flags still read as before
+        self.assertTrue(self.lamp.status().waiting)
+        self.device.stack = (0, 255)
+        self.device.flags = 0
+        self.assertIn("stack:            0/255 bytes\n", self.status_text())
+
+    def test_status_with_firmware_from_before_the_stack_figures(self):
+        # 14 bytes: everything else reads as usual, the stack is "not reported"
+        full = self.device.get_feature
+        self.device.get_feature = (
+            lambda report_id, length: full(report_id, length)[:usl.FEATURE_REPORT_MIN])
+        self.lamp.write(usl.parse_light("ok"))
+        status = self.lamp.status()
+        self.assertIsNone(status.stack_used)
+        self.assertIsNone(status.stack_total)
+        text = self.status_text()
+        self.assertIn("stack:            not reported by this firmware", text)
+        self.assertIn("last write:       ok:", text)
+        self.assertIn("brightness limit: 128 of 255", text)
+        # and the settings can still be changed
+        self.lamp.configure(limit=50)
+        self.assertEqual(self.device.limit, 50)
 
     def test_status_after_an_ansi_write(self):
         self.lamp.write(usl.parse_light("critical"))
@@ -503,7 +544,7 @@ class LampTest(unittest.TestCase):
         with self.assertRaises(usl.LampError) as caught:
             self.lamp.status()
         self.assertIn("older", str(caught.exception))
-        self.device.get_feature = lambda report_id, length: b"\x03\x03"
+        self.device.get_feature = lambda report_id, length: bytes([3] * 13)
         with self.assertRaises(usl.LampError):
             self.lamp.status()
 

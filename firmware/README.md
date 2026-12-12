@@ -41,9 +41,10 @@ make flash-ch55xtool
 | `src/usb.c` | USB デバイス: 列挙と HID のレポート (EP0 の制御転送だけ)。Report ID と長さを見て、使えない書き込みを数える |
 | `src/usb_desc.h` | ディスクリプタ |
 | `src/ws2812.c` | WS2812B へ 24 ビット送る (16 MHz 用のアセンブリ) |
+| `src/stack.c` | スタックをいちばん深く使った量を数える (起動時に空きを 0xA5 で埋め、メインループで少しずつ走査する) |
 | `src/ch552.h` | レジスタの定義 (データシートから書いた。使うものだけ) |
 | `src/protocol.h` | Report ID とレポートの並び ([../docs/protocol.md](../docs/protocol.md)) |
-| `tests/` | `test_lamp` (状態)、`test_desc` (ディスクリプタ)、`test_usb` (制御転送。レジスタは `tests/mock/ch552.h` の変数) |
+| `tests/` | `test_lamp` (状態)、`test_desc` (ディスクリプタ)、`test_usb` (制御転送。レジスタは `tests/mock/ch552.h` の変数)、`test_stack` (スタックの計測。内部 RAM とスタックポインタはテストが用意する) |
 
 動き方: クロックは内蔵の発振器から 16 MHz。USB の割り込みは受け取った値を変数に置くだけで、
 メインループが割り込みを止めて取り出し、状態に反映する。LED は 10 ms ごとに色を計算し、変わったとき
@@ -52,6 +53,21 @@ make flash-ch55xtool
 **内部 RAM が少ない** (直接アドレスできるのは 120 バイトで、全モジュールの変数が入る)。毎回は触らない変数は
 `__idata` (上半分) に置いてある。`make` の最後に出る `Stack starts at ...` がスタックに残っている量で、
 変数を足して `Could not get ... bytes in internal RAM` でリンクできなくなったら、同じように `__idata` へ移す。
+
+## スタックの余裕を見る
+
+スタックは変数の後ろから 0xFF 番地までで、いまは 138 バイトある。実際にどこまで使ったかは、動かしてから PC で読める:
+
+```sh
+usb-status-lamp status
+# ...
+# stack:            42/138 bytes
+```
+
+左が、電源を入れてからいちばん深く使ったときの量 (USB の割り込みが使った分も入る)、右が総量。残りが 16 バイトを切ると
+`(LOW ...)` と出る。仕組みと限界は [`src/stack.c`](src/stack.c) の先頭と [../docs/protocol.md](../docs/protocol.md)。
+ファームを変えたら (とくに関数の呼び出しを深くしたり、割り込みの中の処理を増やしたりしたら)、列挙・書き込み・`status` を
+ひととおり動かしたあとでこの値を見る。
 
 ## 書き込み
 

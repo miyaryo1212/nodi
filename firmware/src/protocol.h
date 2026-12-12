@@ -7,7 +7,7 @@
  *
  *   0x01  Output   2 bytes   ANSI 16-colour mode
  *   0x02  Output   5 bytes   full-colour RGB mode
- *   0x03  Feature 14 bytes   status and settings
+ *   0x03  Feature 16 bytes   status and settings
  *
  * SPDX-License-Identifier: MIT
  */
@@ -65,7 +65,7 @@
  * R = read by the host, W = written by the host (other bytes are ignored
  * when written).
  */
-#define FEATURE_REPORT_SIZE   14
+#define FEATURE_REPORT_SIZE   16
 #define FEAT_ID               0  /*     Report ID (0x03)                    */
 #define FEAT_PROTOCOL         1  /* R   PROTOCOL_VERSION                    */
 #define FEAT_FLAGS            2  /* R   LAMP_FLAG_*                         */
@@ -80,12 +80,21 @@
 #define FEAT_TIMEOUT_H        11
 #define FEAT_COMMAND_A        12 /* R   0;  W: magic, see below             */
 #define FEAT_COMMAND_B        13 /* R   0;  W: magic, see below             */
+#define FEAT_STACK_USED       14 /* R   most stack ever in use, bytes       */
+#define FEAT_STACK_TOTAL      15 /* R   stack there is, bytes               */
+
+/* Fields are only ever added at the end. A reader that asks for the first
+ * 14 bytes still gets what it always got, so this did not need a new
+ * protocol version; a reader must accept a report longer than it knows and
+ * treat fields beyond the end of a shorter one as "not reported". */
+#define FEATURE_REPORT_MIN    14
 
 #define LAMP_FLAG_STALE       0x01 /* timeout elapsed: showing STATE_UNKNOWN */
 #define LAMP_FLAG_BOOT        0x02 /* no Output report since power-up / reset: showing STATE_BOOT */
 #define LAMP_FLAG_IGNORED     0x04 /* the most recent Output report was ignored (unknown ID or too short) */
+#define LAMP_FLAG_STACK_LOW   0x08 /* fewer than 16 bytes of stack have never been used */
 
-/* Writing a Feature report whose last two bytes are these restarts the chip
+/* Writing a Feature report whose command bytes are these restarts the chip
  * into its USB bootloader. A report read back from the device never has
  * them, so read-modify-write is safe. */
 #define BOOTLOADER_MAGIC_A    0xB0

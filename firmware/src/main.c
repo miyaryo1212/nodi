@@ -12,6 +12,7 @@
 #include "ch552.h"
 #include "config.h"
 #include "lamp.h"
+#include "stack.h"
 #include "usb.h"
 #include "ws2812.h"
 
@@ -76,6 +77,11 @@ static void feature_update(void)
 
     EA = 0; /* the USB interrupt reads usb_feature */
     lamp_get_feature(usb_feature);
+    usb_feature[FEAT_STACK_USED] = stack_used();
+    usb_feature[FEAT_STACK_TOTAL] = stack_total();
+    if (stack_low()) {
+        usb_feature[FEAT_FLAGS] |= LAMP_FLAG_STACK_LOW;
+    }
     EA = was_enabled;
 }
 
@@ -159,6 +165,7 @@ void main(void)
     uint8_t shown[3] = { 0, 0, 0 };
     uint8_t refresh = 0;
 
+    stack_fill(); /* first, while the stack is still empty */
     clock_init();
     ws2812_init();
     tick_start();
@@ -179,6 +186,7 @@ void main(void)
             continue;
         }
         lamp_tick();
+        stack_poll();
         feature_update();
 
         lamp_render(grb, usb_suspended);

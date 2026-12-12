@@ -314,4 +314,7 @@ void lamp_get_feature(uint8_t *report)
     report[FEAT_TIMEOUT_H] = (uint8_t)(timeout_s >> 8);
     report[FEAT_COMMAND_A] = 0;
     report[FEAT_COMMAND_B] = 0;
+    /* filled in by the caller, who knows about the hardware (main.c) */
+    report[FEAT_STACK_USED] = 0;
+    report[FEAT_STACK_TOTAL] = 0;
 }

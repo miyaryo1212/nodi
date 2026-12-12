@@ -20,8 +20,10 @@
 #define DESC_ROM
 #endif
 
-/* 16 rather than 8, so that the Feature report (14 bytes with its Report
- * ID) fits in one packet of the control endpoint. */
+/* 16 rather than 8, so that the Feature report (16 bytes with its Report
+ * ID) fits in one packet of the control endpoint, which usb.c relies on
+ * for both reading and writing it. It fills that packet exactly: the next
+ * field added to it needs a larger EP0_SIZE or multi-packet reports. */
 #define EP0_SIZE 16
 #define EP1_SIZE 8
 
@@ -29,7 +31,7 @@
  *
  *   ID 0x01  Output   1 byte   ANSI 16-colour mode
  *   ID 0x02  Output   4 bytes  full-colour RGB mode
- *   ID 0x03  Feature  13 bytes status and settings
+ *   ID 0x03  Feature  15 bytes status and settings
  *
  * (sizes here without the Report ID byte, as the descriptor counts them).
  * Every field is a plain byte array, which is what Linux hidraw, Windows
@@ -54,7 +56,7 @@ static const uint8_t DESC_ROM hid_report_desc[] = {
     0x91, 0x02,                /*   Output (Data, Var, Abs)              */
 
     0x85, REPORT_ID_FEATURE,   /*   Report ID (3)                        */
-    0x95, FEATURE_REPORT_SIZE - 1, /* Report Count (13)                  */
+    0x95, FEATURE_REPORT_SIZE - 1, /* Report Count (15)                  */
     0x09, 0x04,                /*   Usage (4): status and settings       */
     0xB1, 0x02,                /*   Feature (Data, Var, Abs)             */
     0xC0                       /* End Collection                         */

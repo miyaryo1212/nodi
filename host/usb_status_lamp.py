@@ -38,10 +38,13 @@ PROTOCOL_VERSION = 3
 
 REPORT_ID_ANSI = 0x01      # 2 bytes: ID, control + colour
 REPORT_ID_RGB = 0x02       # 5 bytes: ID, control, R, G, B
-REPORT_ID_FEATURE = 0x03   # 14 bytes, see FEAT_* below
+REPORT_ID_FEATURE = 0x03   # 16 bytes, see FEAT_* below
 ANSI_REPORT_SIZE = 2
 RGB_REPORT_SIZE = 5
-FEATURE_REPORT_SIZE = 14
+FEATURE_REPORT_SIZE = 16
+# The Feature report only ever grows at the end. Firmware from before the
+# stack figures sends this many bytes; what is missing is "not reported".
+FEATURE_REPORT_MIN = 14
 
 # Control field, the same in both modes: bit 7-6 pattern, bit 5-4 brightness.
 # The position in each tuple is the value of the field.
@@ -90,10 +93,13 @@ FEAT_TIMEOUT_L = 10
 FEAT_TIMEOUT_H = 11
 FEAT_COMMAND_A = 12
 FEAT_COMMAND_B = 13
+FEAT_STACK_USED = 14
+FEAT_STACK_TOTAL = 15
 FLAG_STALE = 0x01
 FLAG_BOOT = 0x02
 FLAG_IGNORED = 0x04
-BOOTLOADER_MAGIC = (0xB0, 0x07)  # the last two bytes of a Feature report
+FLAG_STACK_LOW = 0x08
+BOOTLOADER_MAGIC = (0xB0, 0x07)  # the command bytes of a Feature report
 
 
 class LampError(Exception):
@@ -413,7 +419,7 @@ def open_lamp(device=None):
 
 class Status:
     def __init__(self, report):
-        if (len(report) < FEATURE_REPORT_SIZE
+        if (len(report) < FEATURE_REPORT_MIN
                 or report[FEAT_ID] != REPORT_ID_FEATURE):
             raise LampError(
                 "unexpected feature report (%d bytes): is the lamp's "
@@ -427,6 +433,16 @@ class Status:
         self.rgb = (report[FEAT_R], report[FEAT_G], report[FEAT_B])
         self.limit = report[FEAT_LIMIT]
         self.timeout = report[FEAT_TIMEOUT_L] | (report[FEAT_TIMEOUT_H] << 8)
+        # most stack the firmware has ever used, and how much there is;
+        # None from firmware that does not report it
+        self.stack_used = self.stack_total = None
+        if len(report) > FEAT_STACK_TOTAL:
+            self.stack_used = report[FEAT_STACK_USED]
+            self.stack_total = report[FEAT_STACK_TOTAL]
+
+    @property
+    def stack_low(self):
+        return bool(self.flags & FLAG_STACK_LOW)
 
     @property
     def stale(self):
@@ -474,6 +490,15 @@ class Status:
                 "ignored reports:  %s%s"
                 % (count, " (the most recent report was one of them)"
                    if self.last_ignored else "")
+            )
+        if self.stack_total is None:
+            lines.append("stack:            not reported by this firmware")
+        else:
+            lines.append(
+                "stack:            %d/%d bytes%s"
+                % (self.stack_used, self.stack_total,
+                   " (LOW: nearly full, the firmware may crash)"
+                   if self.stack_low else "")
             )
         lines.append("protocol:         %d" % self.protocol)
         if self.protocol != PROTOCOL_VERSION:

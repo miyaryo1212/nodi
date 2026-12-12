@@ -166,6 +166,9 @@ static void test_power_up(void)
     CHECK(report[FEAT_TIMEOUT_H] == (DEFAULT_TIMEOUT_S >> 8));
     /* a report read back never carries the bootloader magic */
     CHECK(report[FEAT_COMMAND_A] == 0 && report[FEAT_COMMAND_B] == 0);
+    /* the stack figures are not this module's: it leaves them at zero for
+     * main.c to fill in */
+    CHECK(report[FEAT_STACK_USED] == 0 && report[FEAT_STACK_TOTAL] == 0);
 
     /* the boot display is what STATE_BOOT says, and it is visible */
     uint8_t own[3 * BREATHE_PERIOD];

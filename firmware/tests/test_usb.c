@@ -542,6 +542,12 @@ static void test_feature_report(void)
     CHECK(control_read(0xA1, HID_GET_REPORT, FEATURE_VALUE, 0, 5, buf) == 5);
     CHECK(memcmp(buf, usb_feature, 5) == 0);
 
+    /* a reader that knows only the first FEATURE_REPORT_MIN bytes (the
+     * report has grown at the end since) gets exactly those */
+    CHECK(control_read(0xA1, HID_GET_REPORT, FEATURE_VALUE, 0,
+                       FEATURE_REPORT_MIN, buf) == FEATURE_REPORT_MIN);
+    CHECK(memcmp(buf, usb_feature, FEATURE_REPORT_MIN) == 0);
+
     /* nothing else can be read */
     for (int id = 0; id < 256; id++) {
         if (id != REPORT_ID_FEATURE) {
@@ -648,6 +654,25 @@ static void test_bootloader_request(void)
     CHECK(host_out(report, FEATURE_REPORT_SIZE, 1) == ACK);
     CHECK(control_write(0x21, HID_SET_IDLE, 0, 0, NULL, 0) == ACK);
     CHECK(!(usb_events & USB_EVT_BOOTLOADER));
+
+    /* a writer that sends only the first FEATURE_REPORT_MIN bytes can
+     * still set things and still ask for the bootloader */
+    clear_events();
+    report[FEAT_LIMIT] = 99;
+    host_setup(0x21, HID_SET_REPORT, FEATURE_VALUE, 0, FEATURE_REPORT_MIN);
+    CHECK(host_out(report, FEATURE_REPORT_MIN, 1) == ACK);
+    CHECK(host_in(packet, &toggle) == 0);
+    CHECK(usb_events == (USB_EVT_CONFIG | USB_EVT_BOOTLOADER));
+    CHECK(usb_rx_limit == 99);
+    /* the bytes after the command are read-only: they cannot trigger it */
+    memset(report, 0, sizeof(report));
+    report[0] = REPORT_ID_FEATURE;
+    report[FEAT_STACK_USED] = BOOTLOADER_MAGIC_A;
+    report[FEAT_STACK_TOTAL] = BOOTLOADER_MAGIC_B;
+    clear_events();
+    CHECK(control_write(0x21, HID_SET_REPORT, FEATURE_VALUE, 0, report,
+                        FEATURE_REPORT_SIZE) == ACK);
+    CHECK(usb_events == USB_EVT_CONFIG);
 
     /* the magic in an Output report means nothing */
     clear_events();
