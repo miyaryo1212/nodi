@@ -13,6 +13,7 @@
 
 /* SDCC keywords */
 #define __xdata
+#define __idata
 #define __code
 #define __at(address)
 #define __interrupt(number)

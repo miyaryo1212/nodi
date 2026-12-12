@@ -1,9 +1,9 @@
 /*
  * usb.c - USB device for the CH552: enumeration and the HID reports
  *
- * Endpoint 0 does everything: the Output report (state) and the Feature
- * report (status / settings) both travel as HID class requests, because the
- * device has no interrupt OUT endpoint. Endpoint 1 IN exists only because
+ * Endpoint 0 does everything: the two Output reports (colour modes) and
+ * the Feature report (status / settings) all travel as HID class requests,
+ * because the device has no interrupt OUT endpoint. Endpoint 1 IN exists only because
  * HID requires an interrupt IN endpoint; it always answers NAK.
  *
  * Everything here except usb_init() and usb_detach() runs inside the USB
@@ -18,16 +18,18 @@
  * they sit at fixed, even addresses in xRAM. A receive buffer must be two
  * bytes longer than the largest packet (datasheet 16.3). */
 #define EP0_BUF_ADDR 0x0000
-#define EP1_BUF_ADDR 0x000A
+#define EP1_BUF_ADDR 0x0014
 static __xdata __at(EP0_BUF_ADDR) uint8_t ep0_buf[EP0_SIZE + 2];
-static __xdata __at(EP1_BUF_ADDR) uint8_t ep1_buf[EP0_SIZE + 2];
+static __xdata __at(EP1_BUF_ADDR) uint8_t ep1_buf[EP1_SIZE + 2];
 
 volatile uint8_t  usb_events;
-volatile uint8_t  usb_rx_state;
-volatile uint8_t  usb_rx_brightness;
+volatile uint8_t  usb_rx_mode;
+volatile uint8_t  usb_rx_data[4];
+volatile uint8_t  usb_rx_ignored;
+volatile uint8_t  usb_rx_limit;
 volatile uint16_t usb_rx_timeout;
 volatile uint8_t  usb_suspended;
-uint8_t usb_feature[FEATURE_REPORT_SIZE];
+__idata uint8_t usb_feature[FEATURE_REPORT_SIZE];
 
 /* USB standard requests */
 #define REQ_GET_STATUS        0x00
@@ -81,6 +83,7 @@ static uint8_t tx_pos;      /* position inside the string descriptor       */
 static uint8_t tx_strlen;   /* its bLength                                 */
 
 static uint8_t rx_report_type;
+static uint8_t rx_report_id;
 static uint8_t pending_address = NO_ADDRESS;
 static uint8_t pending_bootloader;
 static uint8_t configuration;
@@ -243,22 +246,30 @@ static uint8_t handle_standard(void)
     }
 }
 
+/* An Output report that cannot be used. It is acknowledged all the same
+ * (the host did nothing the bus forbids) and only counted, for the Feature
+ * report. */
+static void count_ignored(void)
+{
+    if (usb_rx_ignored != 0xFF) {
+        usb_rx_ignored++;
+    }
+    usb_events |= USB_EVT_IGNORED;
+}
+
 static uint8_t handle_hid(void)
 {
     uint8_t i;
 
     switch (req_code) {
     case HID_GET_REPORT:
-        if (req_value_h == HID_REPORT_FEATURE) {
+        /* wValue: report type in the high byte, Report ID in the low byte */
+        if (req_value_h == HID_REPORT_FEATURE &&
+            req_value_l == REPORT_ID_FEATURE) {
             for (i = 0; i < FEATURE_REPORT_SIZE; i++) {
                 ep0_buf[i] = usb_feature[i];
             }
             ep0_reply(FEATURE_REPORT_SIZE);
-            return 1;
-        }
-        if (req_value_h == HID_REPORT_OUTPUT) {
-            ep0_buf[0] = usb_feature[FEAT_STATE];
-            ep0_reply(OUTPUT_REPORT_SIZE);
             return 1;
         }
         return 0;
@@ -268,11 +279,18 @@ static uint8_t handle_hid(void)
             return 0;
         }
         if (req_length > EP0_SIZE) {
-            return 0; /* our reports fit in one packet */
+            /* longer than any report of ours, and than one packet */
+            if (req_value_h == HID_REPORT_OUTPUT) {
+                count_ignored();
+            }
+            return 0;
         }
         if (req_length != 0) {
             rx_report_type = req_value_h;
+            rx_report_id = req_value_l;
             ep0_state = EP0_DATA_OUT;
+        } else if (req_value_h == HID_REPORT_OUTPUT) {
+            count_ignored(); /* an Output report with nothing in it */
         }
         return 1;
     case HID_SET_IDLE:
@@ -288,6 +306,50 @@ static uint8_t handle_hid(void)
         return 1;
     default:
         return 0;
+    }
+}
+
+/* The data stage of a SET_REPORT: `n` bytes in ep0_buf, Report ID first.
+ * A report may be longer than it needs to be (some hosts pad every Output
+ * report to the length of the longest one); the extra bytes are ignored.
+ * One that is too short, or has an ID we do not know, is ignored whole. */
+static void on_report(uint8_t n)
+{
+    uint8_t id = ep0_buf[0];
+
+    if (rx_report_type == HID_REPORT_OUTPUT) {
+        if (n == 0 || id != rx_report_id) {
+            count_ignored();
+        } else if (id == REPORT_ID_ANSI && n >= ANSI_REPORT_SIZE) {
+            usb_rx_mode = REPORT_ID_ANSI;
+            usb_rx_data[0] = ep0_buf[1];
+            usb_events |= USB_EVT_WRITE;
+        } else if (id == REPORT_ID_RGB && n >= RGB_REPORT_SIZE) {
+            usb_rx_mode = REPORT_ID_RGB;
+            usb_rx_data[0] = ep0_buf[1];
+            usb_rx_data[1] = ep0_buf[2];
+            usb_rx_data[2] = ep0_buf[3];
+            usb_rx_data[3] = ep0_buf[4];
+            usb_events |= USB_EVT_WRITE;
+        } else {
+            count_ignored();
+        }
+        return;
+    }
+
+    /* Feature */
+    if (n == 0 || id != REPORT_ID_FEATURE || rx_report_id != REPORT_ID_FEATURE) {
+        return;
+    }
+    if (n > FEAT_TIMEOUT_H) {
+        usb_rx_limit = ep0_buf[FEAT_LIMIT];
+        usb_rx_timeout = ((uint16_t)ep0_buf[FEAT_TIMEOUT_H] << 8) |
+                         ep0_buf[FEAT_TIMEOUT_L];
+        usb_events |= USB_EVT_CONFIG;
+    }
+    if (n > FEAT_COMMAND_B && ep0_buf[FEAT_COMMAND_A] == BOOTLOADER_MAGIC_A &&
+        ep0_buf[FEAT_COMMAND_B] == BOOTLOADER_MAGIC_B) {
+        pending_bootloader = 1; /* after the status stage */
     }
 }
 
@@ -373,8 +435,6 @@ static void on_ep0_in(void)
 
 static void on_ep0_out(void)
 {
-    uint8_t n;
-
     if (ep0_state != EP0_DATA_OUT) {
         /* the status stage of an IN request (or something unexpected) */
         ep0_state = EP0_IDLE;
@@ -386,24 +446,7 @@ static void on_ep0_out(void)
         return; /* a repeat of a packet we already have: ignore */
     }
 
-    n = USB_RX_LEN;
-    if (rx_report_type == HID_REPORT_OUTPUT) {
-        if (n >= OUTPUT_REPORT_SIZE) {
-            usb_rx_state = ep0_buf[0];
-            usb_events |= USB_EVT_STATE;
-        }
-    } else {
-        if (n > FEAT_TIMEOUT_H) {
-            usb_rx_brightness = ep0_buf[FEAT_BRIGHTNESS];
-            usb_rx_timeout = ((uint16_t)ep0_buf[FEAT_TIMEOUT_H] << 8) |
-                             ep0_buf[FEAT_TIMEOUT_L];
-            usb_events |= USB_EVT_CONFIG;
-        }
-        if (n > FEAT_COMMAND && ep0_buf[FEAT_PROTOCOL] == BOOTLOADER_MAGIC_6 &&
-            ep0_buf[FEAT_COMMAND] == BOOTLOADER_MAGIC_7) {
-            pending_bootloader = 1; /* after the status stage */
-        }
-    }
+    on_report(USB_RX_LEN);
 
     ep0_state = EP0_STATUS_IN;
     UEP0_T_LEN = 0;
@@ -470,6 +513,7 @@ void usb_isr(void) __interrupt(INT_NO_USB)
 void usb_init(void)
 {
     usb_events = 0;
+    usb_rx_ignored = 0;
     usb_suspended = 0;
 
     USB_CTRL = bUC_RESET_SIE | bUC_CLR_ALL; /* hold the controller in reset */

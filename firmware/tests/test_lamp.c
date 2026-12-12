@@ -1,10 +1,12 @@
 /*
  * Host-side unit tests for the lamp state machine (src/lamp.c).
  *
- * The tests read the pattern table from config.h, so adding rows there
- * does not break them. They do insist on a few things about the table:
- * rows 0..4 are the basic colours, and STATE_BOOT / STATE_UNKNOWN exist
- * and cannot be mistaken for "off" or "ok".
+ * The palette, the brightness shares and the lamp's own two displays are
+ * read from config.h, so adjusting them there does not break the tests.
+ * What the tests insist on is the protocol (docs/protocol.md) and a few
+ * things about the configuration that the design depends on: colour 0 is
+ * dark, the sixteen colours differ, and "boot" and "unknown" can be told
+ * apart from each other.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -27,49 +29,19 @@ static int checks;
         }                                                                \
     } while (0)
 
-/* the table, as the tests see it */
-struct row {
-    uint8_t number;
+/* the palette, as the tests see it */
+struct color {
+    unsigned number;
     const char *name;
     uint8_t r, g, b;
-    uint8_t mode;
 };
-#define PATTERN_AS_TEST_ROW(number, name, color, mode) \
-    { number, #name, COLOR_##color, MODE_##mode },
-static const struct row table[] = { PATTERN_TABLE(PATTERN_AS_TEST_ROW) };
-#define ROWS (sizeof(table) / sizeof(table[0]))
+#define ANSI_AS_TEST_ROW(number, name, r, g, b) { number, #name, r, g, b },
+static const struct color palette[] = { ANSI_PALETTE(ANSI_AS_TEST_ROW) };
+#define COLORS (sizeof(palette) / sizeof(palette[0]))
 
-static const struct row *row_of(uint8_t number)
-{
-    for (size_t i = 0; i < ROWS; i++) {
-        if (table[i].number == number) {
-            return &table[i];
-        }
-    }
-    return NULL;
-}
+static const uint8_t shares[] = BRIGHTNESS_SHARES;
 
-/* first row with this mode and some light in it, or NULL */
-static const struct row *row_with_mode(uint8_t mode)
-{
-    for (size_t i = 0; i < ROWS; i++) {
-        if (table[i].mode == mode && (table[i].r | table[i].g | table[i].b)) {
-            return &table[i];
-        }
-    }
-    return NULL;
-}
-
-/* a number that has no row */
-static uint8_t undefined_number(void)
-{
-    for (int n = 0xFD; n > 0; n--) {
-        if (!row_of((uint8_t)n)) {
-            return (uint8_t)n;
-        }
-    }
-    return 0;
-}
+#define TICKS_1S TICK_HZ
 
 static void ticks(uint32_t n)
 {
@@ -83,12 +55,21 @@ static void seconds(uint32_t n)
     ticks(n * TICK_HZ);
 }
 
-static uint8_t flags(void)
+static uint8_t feature(int index)
 {
     uint8_t report[FEATURE_REPORT_SIZE];
 
     lamp_get_feature(report);
-    return report[FEAT_FLAGS];
+    return report[index];
+}
+
+#define flags() feature(FEAT_FLAGS)
+
+static void write_rgb(uint8_t ctrl, uint8_t r, uint8_t g, uint8_t b)
+{
+    uint8_t data[4] = { ctrl, r, g, b };
+
+    lamp_write_rgb(data);
 }
 
 /* sum of the three channels: 0 means dark */
@@ -100,195 +81,370 @@ static unsigned light(void)
     return (unsigned)grb[0] + grb[1] + grb[2];
 }
 
-static void test_table(void)
+/* What the LED does over `n` ticks from now, one G R B triple per tick. */
+static void record(uint8_t *out, int n)
 {
-    /* every number at most once */
-    for (size_t i = 0; i < ROWS; i++) {
-        for (size_t j = i + 1; j < ROWS; j++) {
-            CHECK(table[i].number != table[j].number);
-            CHECK(strcmp(table[i].name, table[j].name) != 0);
+    for (int i = 0; i < n; i++) {
+        lamp_render(out + 3 * i, 0);
+        lamp_tick();
+    }
+}
+
+static void test_configuration(void)
+{
+    /* sixteen colours, numbered in order */
+    CHECK(COLORS == 16);
+    for (unsigned i = 0; i < COLORS; i++) {
+        CHECK(palette[i].number == i);
+    }
+    /* 0 is dark, nothing else is, and no two look the same */
+    CHECK(palette[0].r == 0 && palette[0].g == 0 && palette[0].b == 0);
+    for (unsigned i = 1; i < COLORS; i++) {
+        CHECK(palette[i].r | palette[i].g | palette[i].b);
+        for (unsigned j = 0; j < i; j++) {
+            CHECK(!(palette[i].r == palette[j].r && palette[i].g == palette[j].g &&
+                    palette[i].b == palette[j].b));
+            CHECK(strcmp(palette[i].name, palette[j].name) != 0);
         }
     }
-
-    /* 0..4: off, green, blue, yellow, red, all steady */
-    for (uint8_t n = 0; n <= 4; n++) {
-        CHECK(row_of(n) != NULL);
-        if (row_of(n)) {
-            CHECK(row_of(n)->mode == MODE_SOLID);
-        }
+    /* the first eight in ANSI order */
+    static const char *const ansi[] = { "black", "red", "green", "yellow",
+                                        "blue", "magenta", "cyan", "white" };
+    for (unsigned i = 0; i < 8; i++) {
+        CHECK(strcmp(palette[i].name, ansi[i]) == 0);
+        CHECK(strncmp(palette[i + 8].name, "bright_", 7) == 0);
+        CHECK(strcmp(palette[i + 8].name + 7, ansi[i]) == 0);
     }
-    const struct row *row = row_of(0);
-    CHECK(row && row->r == 0 && row->g == 0 && row->b == 0);
-    row = row_of(1);
-    CHECK(row && row->r == 0 && row->g == 255 && row->b == 0);
-    row = row_of(2);
-    CHECK(row && row->r == 0 && row->g == 0 && row->b == 255);
-    row = row_of(3);
-    CHECK(row && row->r == 255 && row->g > 0 && row->b == 0);
-    row = row_of(4);
-    CHECK(row && row->r == 255 && row->g == 0 && row->b == 0);
+    /* primaries are what they say */
+    CHECK(palette[1].r == 255 && palette[1].g == 0 && palette[1].b == 0);
+    CHECK(palette[2].r == 0 && palette[2].g == 255 && palette[2].b == 0);
+    CHECK(palette[4].r == 0 && palette[4].g == 0 && palette[4].b == 255);
 
-    /* The whole point: a hung host must not look like a healthy one, and
-     * neither of the lamp's own patterns may be mistaken for a normal one. */
-    const struct row *boot = row_of(STATE_BOOT);
-    const struct row *unknown = row_of(STATE_UNKNOWN);
-    CHECK(boot != NULL);
-    CHECK(unknown != NULL);
-    CHECK(STATE_BOOT != STATE_UNKNOWN);
-    CHECK(STATE_BOOT == 0xFE && STATE_UNKNOWN == 0xFF); /* docs/protocol.md */
-    if (boot && unknown) {
-        CHECK(boot->r | boot->g | boot->b);
-        CHECK(unknown->r | unknown->g | unknown->b);
-        for (size_t i = 0; i < ROWS; i++) {
-            const struct row *other = &table[i];
-
-            if (other != unknown) {
-                CHECK(!(other->r == unknown->r && other->g == unknown->g &&
-                        other->b == unknown->b && other->mode == unknown->mode));
-            }
-            if (other != boot) {
-                CHECK(!(other->r == boot->r && other->g == boot->g &&
-                        other->b == boot->b && other->mode == boot->mode));
-            }
-        }
+    /* brightness: 25 %, 10 %, 50 %, 100 % of the limit, in field order */
+    static const unsigned percent[4] = { 25, 10, 50, 100 };
+    CHECK(sizeof(shares) == 4);
+    for (int i = 0; i < 4; i++) {
+        unsigned actual = ((unsigned)shares[i] + 1) * 1000 / 256; /* 0.1 % */
+        CHECK(actual + 5 >= percent[i] * 10 && actual <= percent[i] * 10 + 5);
     }
-    CHECK(undefined_number() != 0); /* the tests below need a free number */
+    CHECK(BRIGHTNESS_STANDARD == 0 && BRIGHTNESS_LOW == 1 &&
+          BRIGHTNESS_HIGH == 2 && BRIGHTNESS_MAX == 3);
+    CHECK(PATTERN_SOLID == 0 && PATTERN_BLINK == 1 && PATTERN_DOUBLE == 2 &&
+          PATTERN_BREATHE == 3);
+
+    /* The whole point: a hung host must not look like a healthy one. The
+     * lamp's own two displays are visible, differ from each other, and
+     * neither is a steady light. */
+    uint8_t boot = (uint8_t)(STATE_BOOT);
+    uint8_t unknown = (uint8_t)(STATE_UNKNOWN);
+    CHECK(boot != unknown);
+    CHECK((boot & ANSI_COLOR_MASK) != 0 && (unknown & ANSI_COLOR_MASK) != 0);
+    CHECK((boot & ANSI_COLOR_MASK) != (unknown & ANSI_COLOR_MASK));
+    CHECK((boot >> CTRL_PATTERN_SHIFT) != PATTERN_SOLID);
+    CHECK((unknown >> CTRL_PATTERN_SHIFT) != PATTERN_SOLID);
+    /* same brightness as before the limit existed: 32 of 255 */
+    CHECK(DEFAULT_LIMIT * (shares[BRIGHTNESS_STANDARD] + 1) / 256 == 32);
 }
 
 static void test_power_up(void)
 {
     uint8_t report[FEATURE_REPORT_SIZE];
 
+    memset(report, 0xEE, sizeof(report));
     lamp_init();
     lamp_get_feature(report);
-    CHECK(report[FEAT_STATE] == 0);
-    CHECK(report[FEAT_SHOWN] == STATE_BOOT);
+    CHECK(report[FEAT_ID] == REPORT_ID_FEATURE);
+    CHECK(report[FEAT_PROTOCOL] == PROTOCOL_VERSION);
+    CHECK(PROTOCOL_VERSION == 3);
     CHECK(report[FEAT_FLAGS] == LAMP_FLAG_BOOT);
-    CHECK(report[FEAT_BRIGHTNESS] == DEFAULT_BRIGHTNESS);
+    CHECK(report[FEAT_IGNORED] == 0);
+    CHECK(report[FEAT_MODE] == 0);
+    CHECK(report[FEAT_LAST] == 0);
+    CHECK(report[FEAT_R] == 0 && report[FEAT_G] == 0 && report[FEAT_B] == 0);
+    CHECK(report[FEAT_LIMIT] == DEFAULT_LIMIT);
     CHECK(report[FEAT_TIMEOUT_L] == (DEFAULT_TIMEOUT_S & 0xFF));
     CHECK(report[FEAT_TIMEOUT_H] == (DEFAULT_TIMEOUT_S >> 8));
-    CHECK(report[FEAT_PROTOCOL] == PROTOCOL_VERSION);
-    CHECK(PROTOCOL_VERSION == 2);
-    /* a report read back must never carry the bootloader magic */
-    CHECK(!(report[FEAT_PROTOCOL] == BOOTLOADER_MAGIC_6 &&
-            report[FEAT_COMMAND] == BOOTLOADER_MAGIC_7));
-    CHECK(lamp_shown_state() == STATE_BOOT);
-    CHECK(light() > 0); /* the boot display is visible */
-}
+    /* a report read back never carries the bootloader magic */
+    CHECK(report[FEAT_COMMAND_A] == 0 && report[FEAT_COMMAND_B] == 0);
 
-/* Every row shows its own colour, in its own rhythm. */
-static void test_every_row(void)
-{
-    uint8_t grb[3];
-
+    /* the boot display is what STATE_BOOT says, and it is visible */
+    uint8_t own[3 * BREATHE_PERIOD];
+    uint8_t asked[3 * BREATHE_PERIOD];
+    record(own, BREATHE_PERIOD);
     lamp_init();
-    lamp_set_brightness(255);
-    lamp_set_timeout(0);
-
-    for (size_t i = 0; i < ROWS; i++) {
-        const struct row *row = &table[i];
-        int lit = 0;
-        int changes = 0;
-        int previous = -1;
-        unsigned peak[3] = { 0, 0, 0 };
-
-        lamp_link_reset();
-        lamp_host_write(row->number);
-        CHECK(lamp_shown_state() == row->number);
-        CHECK(flags() == 0);
-
-        for (int t = 0; t < 2 * BREATHE_PERIOD; t++) {
-            lamp_render(grb, 0);
-            int now = (grb[0] | grb[1] | grb[2]) != 0;
-            lit += now;
-            if (previous >= 0 && now != previous) {
-                changes++;
-            }
-            previous = now;
-            for (int c = 0; c < 3; c++) {
-                if (grb[c] > peak[c]) {
-                    peak[c] = grb[c];
-                }
-            }
-            /* never a colour the row does not have (wire order G R B) */
-            CHECK(grb[0] <= row->g && grb[1] <= row->r && grb[2] <= row->b);
-            lamp_tick();
-        }
-
-        int has_light = (row->r | row->g | row->b) != 0;
-        if (!has_light) {
-            CHECK(lit == 0);
-            continue;
-        }
-        switch (row->mode) {
-        case MODE_SOLID:
-            CHECK(lit == 2 * BREATHE_PERIOD);
-            CHECK(peak[0] == row->g && peak[1] == row->r && peak[2] == row->b);
-            break;
-        case MODE_BLINK:
-        case MODE_FAST:
-            /* on half of the time, at full colour, and it does blink */
-            CHECK(lit > 2 * BREATHE_PERIOD * 4 / 10);
-            CHECK(lit < 2 * BREATHE_PERIOD * 6 / 10);
-            CHECK(changes >= 2 * BREATHE_PERIOD / BLINK_PERIOD);
-            CHECK(peak[0] == row->g && peak[1] == row->r && peak[2] == row->b);
-            break;
-        case MODE_BREATHE:
-            CHECK(lit == 2 * BREATHE_PERIOD); /* never fully dark */
-            CHECK(peak[0] + peak[1] + peak[2] > 200);
-            break;
-        default:
-            CHECK(!"row with an unknown mode");
-            break;
-        }
+    lamp_write_ansi((uint8_t)(STATE_BOOT));
+    record(asked, BREATHE_PERIOD);
+    CHECK(memcmp(own, asked, sizeof(own)) == 0);
+    unsigned total = 0;
+    for (size_t i = 0; i < sizeof(own); i++) {
+        total += own[i];
     }
+    CHECK(total > 0);
 }
 
-static void test_undefined_numbers(void)
+/* Mode 1: every value of the byte. */
+static void test_ansi_mode(void)
 {
     uint8_t report[FEATURE_REPORT_SIZE];
-    uint8_t free_number = undefined_number();
-    uint8_t expected[3];
     uint8_t grb[3];
 
     lamp_init();
-    lamp_set_brightness(255);
+    lamp_set_limit(255);
+    lamp_set_timeout(0);
 
-    /* what "unknown" looks like at its start */
-    lamp_host_write(STATE_UNKNOWN);
-    lamp_render(expected, 0);
+    for (int value = 0; value < 256; value++) {
+        const struct color *color = &palette[value & 0x0F];
+        unsigned pattern = (unsigned)value >> 6;
+        unsigned brightness = ((unsigned)value >> 4) & 3;
 
-    /* every number without a row looks exactly like that, and says so */
-    for (int n = 0; n < 256; n++) {
-        if (row_of((uint8_t)n)) {
-            continue;
-        }
         lamp_link_reset();
-        lamp_host_write((uint8_t)n);
+        lamp_write_ansi((uint8_t)value);
         lamp_get_feature(report);
-        CHECK(report[FEAT_STATE] == n);            /* what was written  */
-        CHECK(report[FEAT_SHOWN] == STATE_UNKNOWN); /* what is shown     */
-        CHECK(report[FEAT_FLAGS] == LAMP_FLAG_UNDEFINED);
+        CHECK(report[FEAT_FLAGS] == 0);
+        CHECK(report[FEAT_MODE] == REPORT_ID_ANSI);
+        CHECK(report[FEAT_LAST] == value);
+        CHECK(report[FEAT_R] == color->r && report[FEAT_G] == color->g &&
+              report[FEAT_B] == color->b);
+
+        /* every pattern starts lit, at the asked share of the limit */
         lamp_render(grb, 0);
-        CHECK(memcmp(grb, expected, 3) == 0);
+        unsigned share = (unsigned)shares[brightness] + 1;
+        const uint8_t full[3] = { color->g, color->r, color->b };
+        for (int c = 0; c < 3; c++) {
+            if (pattern == PATTERN_BREATHE) {
+                CHECK(grb[c] <= 1); /* a breath starts at its dimmest */
+            } else {
+                /* within rounding of colour x share (three roundings) */
+                unsigned ideal = full[c] * share / 256;
+                CHECK(grb[c] <= ideal + 1 && (unsigned)grb[c] + 3 >= ideal);
+            }
+            if (full[c] == 0) {
+                CHECK(grb[c] == 0); /* never a colour that was not asked for */
+            }
+        }
     }
 
-    /* it still counts as a sign of life: the timeout restarts ... */
-    lamp_init();
-    lamp_host_write(PATTERN_ok);
-    seconds(DEFAULT_TIMEOUT_S - 1);
-    lamp_host_write(free_number);
-    seconds(DEFAULT_TIMEOUT_S - 1);
-    CHECK(flags() == LAMP_FLAG_UNDEFINED);
-    /* ... and runs out as usual */
-    seconds(1);
-    CHECK(flags() == (LAMP_FLAG_UNDEFINED | LAMP_FLAG_STALE));
-    CHECK(lamp_shown_state() == STATE_UNKNOWN);
+    /* the example in the protocol document: 0x32 = steady, max, green */
+    lamp_link_reset();
+    lamp_write_ansi(0x32);
+    lamp_render(grb, 0);
+    CHECK(grb[0] == 255 && grb[1] == 0 && grb[2] == 0);
+    lamp_set_limit(128);
+    lamp_render(grb, 0);
+    CHECK(grb[0] == 128 && grb[1] == 0 && grb[2] == 0);
+    /* colour 0 is dark whatever the rest of the byte says */
+    for (int ctrl = 0; ctrl < 16; ctrl++) {
+        lamp_write_ansi((uint8_t)(ctrl << 4));
+        for (int t = 0; t < BREATHE_PERIOD; t++) {
+            CHECK(light() == 0);
+            lamp_tick();
+        }
+    }
+}
 
-    /* a proper write clears it */
-    lamp_host_write(PATTERN_ok);
-    CHECK(flags() == 0);
-    CHECK(lamp_shown_state() == PATTERN_ok);
+/* Mode 2. */
+static void test_rgb_mode(void)
+{
+    uint8_t report[FEATURE_REPORT_SIZE];
+    uint8_t grb[3];
+
+    lamp_init();
+    lamp_set_limit(255);
+    lamp_set_timeout(0);
+
+    /* the example in the protocol document: 30 FF 80 00 */
+    write_rgb(0x30, 0xFF, 0x80, 0x00);
+    lamp_get_feature(report);
+    CHECK(report[FEAT_FLAGS] == 0);
+    CHECK(report[FEAT_MODE] == REPORT_ID_RGB);
+    CHECK(report[FEAT_LAST] == 0x30);
+    CHECK(report[FEAT_R] == 0xFF && report[FEAT_G] == 0x80 && report[FEAT_B] == 0x00);
+    lamp_render(grb, 0);
+    CHECK(grb[0] == 0x80 && grb[1] == 0xFF && grb[2] == 0x00); /* wire order G R B */
+
+    /* each channel on its own, at both ends of its range */
+    static const uint8_t ends[] = { 0x00, 0x01, 0x7F, 0x80, 0xFE, 0xFF };
+    for (size_t i = 0; i < sizeof(ends); i++) {
+        write_rgb(0x30, ends[i], 0, 0);
+        lamp_render(grb, 0);
+        CHECK(grb[1] == ends[i] && grb[0] == 0 && grb[2] == 0);
+        write_rgb(0x30, 0, ends[i], 0);
+        lamp_render(grb, 0);
+        CHECK(grb[0] == ends[i] && grb[1] == 0 && grb[2] == 0);
+        write_rgb(0x30, 0, 0, ends[i]);
+        lamp_render(grb, 0);
+        CHECK(grb[2] == ends[i] && grb[0] == 0 && grb[1] == 0);
+    }
+
+    /* the reserved low nibble of the first byte is ignored: same light,
+     * and the Feature report shows the byte without it */
+    for (int ctrl = 0; ctrl < 16; ctrl++) {
+        uint8_t plain[3 * 120];
+        uint8_t noisy[3 * 120];
+
+        lamp_link_reset();
+        write_rgb((uint8_t)(ctrl << 4), 200, 100, 50);
+        record(plain, 120);
+        for (int low = 1; low < 16; low++) {
+            lamp_link_reset();
+            write_rgb((uint8_t)((ctrl << 4) | low), 200, 100, 50);
+            CHECK(feature(FEAT_LAST) == (ctrl << 4));
+            record(noisy, 120);
+            CHECK(memcmp(plain, noisy, sizeof(plain)) == 0);
+        }
+    }
+
+    /* black is dark in every pattern and brightness */
+    for (int ctrl = 0; ctrl < 16; ctrl++) {
+        write_rgb((uint8_t)(ctrl << 4), 0, 0, 0);
+        for (int t = 0; t < BREATHE_PERIOD; t++) {
+            CHECK(light() == 0);
+            lamp_tick();
+        }
+    }
+
+    /* a colour that is not black never rounds down to dark while its
+     * pattern is in an "on" phase: the faintest red, lowest brightness */
+    lamp_set_limit(DEFAULT_LIMIT);
+    write_rgb(CTRL(PATTERN_SOLID, BRIGHTNESS_LOW), 1, 0, 0);
+    lamp_render(grb, 0);
+    CHECK(grb[1] == 1 && grb[0] == 0 && grb[2] == 0);
+    write_rgb(CTRL(PATTERN_SOLID, BRIGHTNESS_LOW), 0, 2, 3);
+    lamp_render(grb, 0);
+    CHECK(grb[2] == 1 && grb[0] == 0 && grb[1] == 0); /* the strongest channel */
+    lamp_set_limit(1);
+    write_rgb(CTRL(PATTERN_SOLID, BRIGHTNESS_LOW), 255, 255, 255);
+    CHECK(light() > 0);
+}
+
+/* A mode 1 colour and the same RGB value in mode 2 are the same light. */
+static void test_modes_agree(void)
+{
+    uint8_t ansi[3 * 2 * BREATHE_PERIOD];
+    uint8_t rgb[3 * 2 * BREATHE_PERIOD];
+
+    lamp_init();
+    lamp_set_timeout(0);
+    for (int value = 0; value < 256; value++) {
+        const struct color *color = &palette[value & 0x0F];
+
+        lamp_link_reset();
+        lamp_write_ansi((uint8_t)value);
+        record(ansi, 2 * BREATHE_PERIOD);
+        lamp_link_reset();
+        write_rgb((uint8_t)(value & 0xF0), color->r, color->g, color->b);
+        record(rgb, 2 * BREATHE_PERIOD);
+        CHECK(memcmp(ansi, rgb, sizeof(ansi)) == 0);
+    }
+}
+
+static void test_patterns(void)
+{
+    uint8_t frames[3 * 2 * BREATHE_PERIOD];
+    int on[2 * BREATHE_PERIOD];
+
+    lamp_init();
+    lamp_set_limit(255);
+    lamp_set_timeout(0);
+
+    for (int pattern = 0; pattern < 4; pattern++) {
+        lamp_link_reset();
+        write_rgb((uint8_t)CTRL(pattern, BRIGHTNESS_MAX), 255, 255, 255);
+        record(frames, 2 * BREATHE_PERIOD);
+        for (int t = 0; t < 2 * BREATHE_PERIOD; t++) {
+            on[t] = frames[3 * t] != 0;
+            /* white stays white */
+            CHECK(frames[3 * t] == frames[3 * t + 1] &&
+                  frames[3 * t] == frames[3 * t + 2]);
+        }
+
+        switch (pattern) {
+        case PATTERN_SOLID:
+            for (int t = 0; t < 2 * BREATHE_PERIOD; t++) {
+                CHECK(frames[3 * t] == 255);
+            }
+            break;
+        case PATTERN_BLINK:
+            /* 1 Hz: half a second on at full, half a second dark */
+            CHECK(BLINK_PERIOD == TICKS_1S);
+            for (int t = 0; t < 10 * BLINK_PERIOD; t++) {
+                int expect = (t % BLINK_PERIOD) < BLINK_PERIOD / 2;
+                CHECK(frames[3 * t] == (expect ? 255 : 0));
+            }
+            break;
+        case PATTERN_DOUBLE: {
+            /* every second: two short flashes, then dark */
+            CHECK(DOUBLE_PERIOD == TICKS_1S);
+            for (int cycle = 0; cycle < 10; cycle++) {
+                int flashes = 0;
+                int lit = 0;
+
+                for (int t = 0; t < DOUBLE_PERIOD; t++) {
+                    int now = on[cycle * DOUBLE_PERIOD + t];
+                    int before = t ? on[cycle * DOUBLE_PERIOD + t - 1] : 0;
+
+                    flashes += now && !before;
+                    lit += now;
+                    if (now) {
+                        CHECK(frames[3 * (cycle * DOUBLE_PERIOD + t)] == 255);
+                    }
+                }
+                CHECK(flashes == 2);
+                CHECK(lit == 2 * DOUBLE_ON);
+                CHECK(lit * 3 <= DOUBLE_PERIOD); /* mostly dark */
+                CHECK(on[cycle * DOUBLE_PERIOD] == 1); /* starts with a flash */
+                /* both flashes in the first half: reads as a pair */
+                for (int t = DOUBLE_PERIOD / 2; t < DOUBLE_PERIOD; t++) {
+                    CHECK(on[cycle * DOUBLE_PERIOD + t] == 0);
+                }
+            }
+            break;
+        }
+        case PATTERN_BREATHE: {
+            /* one smooth rise and fall per period, never dark */
+            int direction_changes = 0;
+            int rising = 1;
+            unsigned low = 255;
+            unsigned high = 0;
+
+            for (int t = 0; t < BREATHE_PERIOD; t++) {
+                unsigned now = frames[3 * t];
+
+                CHECK(now > 0);
+                if (now < low) {
+                    low = now;
+                }
+                if (now > high) {
+                    high = now;
+                }
+                if (t > 0 && now != frames[3 * (t - 1)]) {
+                    int now_rising = now > frames[3 * (t - 1)];
+                    if (now_rising != rising) {
+                        direction_changes++;
+                        rising = now_rising;
+                    }
+                }
+            }
+            CHECK(direction_changes == 1);
+            CHECK(low < 8 && high > 240);
+            /* about 5 s, and it repeats exactly */
+            CHECK(BREATHE_PERIOD >= 4 * TICKS_1S && BREATHE_PERIOD <= 6 * TICKS_1S);
+            CHECK(memcmp(frames, frames + 3 * BREATHE_PERIOD, 3 * BREATHE_PERIOD) == 0);
+            break;
+        }
+        }
+    }
+
+    /* at the default limit and the lowest brightness a breath still never
+     * goes dark: the boot display must not look like "off" */
+    lamp_set_limit(DEFAULT_LIMIT);
+    for (int brightness = 0; brightness < 4; brightness++) {
+        lamp_write_ansi((uint8_t)ANSI_BYTE(PATTERN_BREATHE, brightness, ANSI_green));
+        for (int t = 0; t < BREATHE_PERIOD; t++) {
+            CHECK(light() > 0);
+            lamp_tick();
+        }
+    }
 }
 
 static void test_brightness(void)
@@ -296,74 +452,196 @@ static void test_brightness(void)
     uint8_t grb[3];
 
     lamp_init();
-    lamp_host_write(PATTERN_ok); /* green, steady */
+    lamp_set_timeout(0);
 
-    lamp_set_brightness(0);
-    CHECK(light() == 0);
-
-    lamp_set_brightness(DEFAULT_BRIGHTNESS);
-    lamp_render(grb, 0);
-    CHECK(grb[0] == DEFAULT_BRIGHTNESS && grb[1] == 0 && grb[2] == 0);
-
-    /* brightness is monotonic */
-    unsigned previous = 0;
-    for (int b = 0; b < 256; b++) {
-        lamp_set_brightness((uint8_t)b);
-        CHECK(light() >= previous);
-        previous = light();
+    /* default limit 128: standard 32, low 13, high 64, max 128 */
+    static const uint8_t at_default[4] = { 32, 13, 64, 128 };
+    CHECK(DEFAULT_LIMIT == 128);
+    for (int brightness = 0; brightness < 4; brightness++) {
+        lamp_write_ansi((uint8_t)ANSI_BYTE(PATTERN_SOLID, brightness, ANSI_bright_white));
+        lamp_render(grb, 0);
+        CHECK(grb[0] == at_default[brightness] && grb[1] == at_default[brightness] &&
+              grb[2] == at_default[brightness]);
+        /* the same bits mean the same in mode 2 */
+        write_rgb((uint8_t)CTRL(PATTERN_SOLID, brightness), 255, 255, 255);
+        lamp_render(grb, 0);
+        CHECK(grb[0] == at_default[brightness]);
     }
-    CHECK(previous == 255);
+
+    /* the four steps are in order at every limit, and the limit itself is
+     * monotonic and reaches full drive */
+    for (int brightness = 0; brightness < 4; brightness++) {
+        unsigned previous = 0;
+
+        write_rgb((uint8_t)CTRL(PATTERN_SOLID, brightness), 255, 255, 255);
+        for (int limit = 0; limit < 256; limit++) {
+            lamp_set_limit((uint8_t)limit);
+            CHECK(light() >= previous);
+            previous = light();
+            if (limit > 0) {
+                CHECK(light() > 0); /* any limit above 0 gives some light */
+            }
+        }
+    }
+    for (int limit = 1; limit < 256; limit++) {
+        unsigned step[4];
+
+        lamp_set_limit((uint8_t)limit);
+        for (int brightness = 0; brightness < 4; brightness++) {
+            write_rgb((uint8_t)CTRL(PATTERN_SOLID, brightness), 255, 255, 255);
+            step[brightness] = light();
+        }
+        CHECK(step[BRIGHTNESS_LOW] <= step[BRIGHTNESS_STANDARD]);
+        CHECK(step[BRIGHTNESS_STANDARD] <= step[BRIGHTNESS_HIGH]);
+        CHECK(step[BRIGHTNESS_HIGH] <= step[BRIGHTNESS_MAX]);
+        CHECK(step[BRIGHTNESS_MAX] == 3u * (unsigned)limit);
+    }
+
+    /* limit 0 is dark, whatever is asked */
+    lamp_set_limit(0);
+    for (int value = 0; value < 256; value++) {
+        lamp_write_ansi((uint8_t)value);
+        CHECK(light() == 0);
+    }
+    CHECK(feature(FEAT_LIMIT) == 0);
+    lamp_set_limit(200);
+    CHECK(feature(FEAT_LIMIT) == 200);
 }
 
 static void test_timeout(void)
 {
+    uint8_t own[3 * BLINK_PERIOD * 3];
+    uint8_t asked[3 * BLINK_PERIOD * 3];
+
     lamp_init();
-    lamp_host_write(PATTERN_ok);
+    lamp_write_ansi(0x02);
     CHECK(flags() == 0);
 
     ticks(DEFAULT_TIMEOUT_S * TICK_HZ - 1);
     CHECK(flags() == 0);
-    CHECK(lamp_shown_state() == PATTERN_ok);
     ticks(1);
     CHECK(flags() == LAMP_FLAG_STALE);
-    CHECK(lamp_shown_state() == STATE_UNKNOWN);
+    /* the Feature report still tells what the host last said */
+    CHECK(feature(FEAT_MODE) == REPORT_ID_ANSI && feature(FEAT_LAST) == 0x02);
+
+    /* what is shown now is STATE_UNKNOWN, from its beginning */
+    record(own, 3 * BLINK_PERIOD);
+    lamp_init();
+    lamp_write_ansi((uint8_t)(STATE_UNKNOWN));
+    record(asked, 3 * BLINK_PERIOD);
+    CHECK(memcmp(own, asked, sizeof(own)) == 0);
+    /* ... but the flags tell the two apart: this time the host asked */
+    CHECK(flags() == 0);
 
     /* stays unknown for as long as nobody writes */
+    lamp_write_ansi(0x02);
+    seconds(DEFAULT_TIMEOUT_S);
+    CHECK(flags() == LAMP_FLAG_STALE);
     seconds(3600);
-    CHECK(lamp_shown_state() == STATE_UNKNOWN);
+    CHECK(flags() == LAMP_FLAG_STALE);
 
-    /* the next write brings it back */
-    lamp_host_write(PATTERN_error);
+    /* the next write, in either mode, brings it back */
+    lamp_write_ansi(0x01);
     CHECK(flags() == 0);
-    CHECK(lamp_shown_state() == PATTERN_error);
+    seconds(DEFAULT_TIMEOUT_S);
+    CHECK(flags() == LAMP_FLAG_STALE);
+    write_rgb(0x30, 1, 2, 3);
+    CHECK(flags() == 0);
+    CHECK(feature(FEAT_MODE) == REPORT_ID_RGB);
 }
 
-static void test_regular_writes_never_time_out(void)
+static void test_either_mode_keeps_the_lamp_alive(void)
 {
     lamp_init();
-    for (int i = 0; i < 1000; i++) {
-        lamp_host_write(PATTERN_ok);
+    for (int i = 0; i < 300; i++) {
+        if (i % 2) {
+            lamp_write_ansi(0x02);
+        } else {
+            write_rgb(0x00, 0, 255, 0);
+        }
         seconds(DEFAULT_TIMEOUT_S - 1);
         CHECK(flags() == 0);
     }
+    /* mode 2 alone */
+    for (int i = 0; i < 300; i++) {
+        write_rgb(0x00, 0, 255, 0);
+        seconds(DEFAULT_TIMEOUT_S - 1);
+        CHECK(flags() == 0);
+    }
+}
+
+static void test_ignored_writes(void)
+{
+    uint8_t before[3 * 150];
+    uint8_t after[3 * 150];
+
+    /* an ignored report changes nothing that can be seen ... */
+    lamp_init();
+    lamp_write_ansi((uint8_t)ANSI_BYTE(PATTERN_BLINK, BRIGHTNESS_HIGH, ANSI_red));
+    record(before, 150);
+    lamp_init();
+    lamp_write_ansi((uint8_t)ANSI_BYTE(PATTERN_BLINK, BRIGHTNESS_HIGH, ANSI_red));
+    for (int i = 0; i < 150; i++) {
+        lamp_render(after + 3 * i, 0);
+        lamp_write_ignored(1);
+        lamp_tick();
+    }
+    CHECK(memcmp(before, after, sizeof(before)) == 0);
+    /* ... it is only counted, and flagged as the latest thing received */
+    CHECK(feature(FEAT_IGNORED) == 150);
+    CHECK(flags() == LAMP_FLAG_IGNORED);
+    CHECK(feature(FEAT_MODE) == REPORT_ID_ANSI);
+
+    /* the next good report clears the flag, not the count */
+    lamp_write_ansi(0x02);
+    CHECK(flags() == 0);
+    CHECK(feature(FEAT_IGNORED) == 150);
+
+    /* the count stops at 255 */
+    lamp_write_ignored(100);
+    CHECK(feature(FEAT_IGNORED) == 250);
+    lamp_write_ignored(5);
+    CHECK(feature(FEAT_IGNORED) == 255);
+    lamp_write_ignored(1);
+    lamp_write_ignored(255);
+    CHECK(feature(FEAT_IGNORED) == 255);
+    lamp_write_ignored(0);
+    CHECK(feature(FEAT_IGNORED) == 255);
+
+    /* ignored reports are not a sign of life: the timeout runs on */
+    lamp_init();
+    lamp_write_ansi(0x02);
+    for (int s = 0; s < DEFAULT_TIMEOUT_S; s++) {
+        CHECK(!(flags() & LAMP_FLAG_STALE));
+        lamp_write_ignored(1);
+        seconds(1);
+    }
+    CHECK(flags() == (LAMP_FLAG_STALE | LAMP_FLAG_IGNORED));
+
+    /* and they do not end the boot display either */
+    lamp_init();
+    lamp_write_ignored(3);
+    CHECK(flags() == (LAMP_FLAG_BOOT | LAMP_FLAG_IGNORED));
+    CHECK(feature(FEAT_MODE) == 0);
+    /* a new link starts the count again */
+    lamp_link_reset();
+    CHECK(feature(FEAT_IGNORED) == 0);
+    CHECK(flags() == LAMP_FLAG_BOOT);
 }
 
 static void test_boot_times_out_too(void)
 {
     lamp_init();
     seconds(DEFAULT_TIMEOUT_S - 1);
-    CHECK(lamp_shown_state() == STATE_BOOT);
+    CHECK(flags() == LAMP_FLAG_BOOT);
     seconds(1);
-    CHECK(lamp_shown_state() == STATE_UNKNOWN);
     CHECK(flags() == (LAMP_FLAG_BOOT | LAMP_FLAG_STALE));
 }
 
 static void test_timeout_setting(void)
 {
-    uint8_t report[FEATURE_REPORT_SIZE];
-
     lamp_init();
-    lamp_host_write(PATTERN_ok);
+    lamp_write_ansi(0x02);
 
     /* 0 = never */
     lamp_set_timeout(0);
@@ -378,10 +656,9 @@ static void test_timeout_setting(void)
     CHECK(flags() == 0);
 
     lamp_set_timeout(0x1234);
-    lamp_get_feature(report);
-    CHECK(report[FEAT_TIMEOUT_L] == 0x34 && report[FEAT_TIMEOUT_H] == 0x12);
+    CHECK(feature(FEAT_TIMEOUT_L) == 0x34 && feature(FEAT_TIMEOUT_H) == 0x12);
 
-    lamp_host_write(PATTERN_ok);
+    lamp_write_ansi(0x02);
     lamp_set_timeout(5);
     seconds(4);
     CHECK(flags() == 0);
@@ -395,139 +672,65 @@ static void test_timeout_setting(void)
 
 static void test_link_reset(void)
 {
-    uint8_t report[FEATURE_REPORT_SIZE];
-
     lamp_init();
-    lamp_set_brightness(200);
+    lamp_set_limit(200);
     lamp_set_timeout(30);
-    lamp_host_write(PATTERN_error);
+    write_rgb(0x30, 9, 8, 7);
     seconds(40);
     CHECK(flags() == LAMP_FLAG_STALE);
 
     lamp_link_reset();
-    lamp_get_feature(report);
-    CHECK(report[FEAT_STATE] == 0);
-    CHECK(report[FEAT_FLAGS] == LAMP_FLAG_BOOT);
-    CHECK(report[FEAT_SHOWN] == STATE_BOOT);
-    CHECK(report[FEAT_BRIGHTNESS] == 200); /* settings survive */
-    CHECK(report[FEAT_TIMEOUT_L] == 30);
+    CHECK(flags() == LAMP_FLAG_BOOT);
+    CHECK(feature(FEAT_MODE) == 0 && feature(FEAT_LAST) == 0);
+    CHECK(feature(FEAT_R) == 0 && feature(FEAT_G) == 0 && feature(FEAT_B) == 0);
+    CHECK(feature(FEAT_LIMIT) == 200); /* settings survive */
+    CHECK(feature(FEAT_TIMEOUT_L) == 30);
     seconds(29);
-    CHECK(lamp_shown_state() == STATE_BOOT); /* and the clock restarted */
-}
-
-static void test_blink_timing(void)
-{
-    const struct row *blink = row_with_mode(MODE_BLINK);
-    const struct row *fast = row_with_mode(MODE_FAST);
-
-    lamp_init();
-    lamp_set_timeout(0);
-    if (blink) {
-        lamp_host_write(blink->number);
-        for (int cycle = 0; cycle < 3; cycle++) {
-            for (int i = 0; i < BLINK_PERIOD / 2; i++) {
-                CHECK(light() > 0);
-                lamp_tick();
-            }
-            for (int i = 0; i < BLINK_PERIOD / 2; i++) {
-                CHECK(light() == 0);
-                lamp_tick();
-            }
-        }
-    }
-    if (fast) {
-        lamp_host_write(fast->number);
-        int on = 0;
-        for (int i = 0; i < FAST_PERIOD * 10; i++) {
-            on += light() > 0;
-            lamp_tick();
-        }
-        CHECK(on == FAST_PERIOD * 5);
-    }
-    CHECK(blink != NULL); /* STATE_UNKNOWN blinks, at the very least */
+    CHECK(flags() == LAMP_FLAG_BOOT); /* and the clock restarted */
 }
 
 static void test_rewrite_does_not_restart_animation(void)
 {
-    const struct row *blink = row_with_mode(MODE_BLINK);
+    uint8_t blink = (uint8_t)ANSI_BYTE(PATTERN_BLINK, BRIGHTNESS_HIGH, ANSI_red);
 
-    if (!blink) {
-        return;
-    }
     lamp_init();
     lamp_set_timeout(0);
-    lamp_host_write(blink->number);
+
+    /* mode 1 */
+    lamp_write_ansi(blink);
     ticks(BLINK_PERIOD / 2 + 10); /* in the dark half */
     CHECK(light() == 0);
-    lamp_host_write(blink->number);
+    lamp_write_ansi(blink);
     CHECK(light() == 0); /* still there */
-    lamp_host_write(PATTERN_ok);
-    lamp_host_write(blink->number);
-    CHECK(light() > 0); /* a change of pattern starts from the beginning */
-}
+    /* any difference starts it from the beginning, so that a change shows
+     * at once: another colour, brightness or pattern */
+    lamp_write_ansi((uint8_t)ANSI_BYTE(PATTERN_BLINK, BRIGHTNESS_HIGH, ANSI_yellow));
+    CHECK(light() > 0);
+    ticks(BLINK_PERIOD / 2 + 10);
+    lamp_write_ansi((uint8_t)ANSI_BYTE(PATTERN_BLINK, BRIGHTNESS_LOW, ANSI_yellow));
+    CHECK(light() > 0);
+    ticks(BLINK_PERIOD / 2 + 10);
+    lamp_write_ansi((uint8_t)ANSI_BYTE(PATTERN_DOUBLE, BRIGHTNESS_LOW, ANSI_yellow));
+    CHECK(light() > 0);
 
-static void test_breathe(void)
-{
-    const struct row *breathe = row_of(STATE_BOOT);
-    unsigned low = 255;
-    unsigned high = 0;
-    int direction_changes = 0;
-    int rising = 1;
-    unsigned previous = 0;
-
-    if (!breathe || breathe->mode != MODE_BREATHE) {
-        breathe = row_with_mode(MODE_BREATHE);
-    }
-    if (!breathe) {
-        return;
-    }
-    lamp_init();
-    lamp_set_brightness(255);
-    lamp_set_timeout(0);
-    lamp_host_write(breathe->number);
-    for (int i = 0; i < BREATHE_PERIOD; i++) {
-        unsigned now = light();
-
-        if (now < low) {
-            low = now;
-        }
-        if (now > high) {
-            high = now;
-        }
-        if (i > 0 && now != previous) {
-            int now_rising = now > previous;
-            if (now_rising != rising) {
-                direction_changes++;
-                rising = now_rising;
-            }
-        }
-        previous = now;
-        lamp_tick();
-    }
-    CHECK(low > 0);                /* never fully dark */
-    CHECK(low < high / 8);
-    CHECK(direction_changes == 1); /* one smooth up and down */
-
-    /* at the default brightness too, a breath never goes fully dark:
-     * the boot display must not look like "off" */
-    lamp_set_brightness(DEFAULT_BRIGHTNESS);
-    for (int i = 0; i < BREATHE_PERIOD; i++) {
-        CHECK(light() > 0);
-        lamp_tick();
-    }
-    lamp_set_brightness(1);
-    for (int i = 0; i < BREATHE_PERIOD; i++) {
-        CHECK(light() > 0);
-        lamp_tick();
-    }
-    lamp_set_brightness(0); /* but brightness 0 means dark */
+    /* mode 2, including a rewrite that differs only in the reserved bits */
+    write_rgb((uint8_t)CTRL(PATTERN_BLINK, BRIGHTNESS_MAX), 10, 20, 30);
+    ticks(BLINK_PERIOD / 2 + 10);
     CHECK(light() == 0);
-    lamp_set_brightness(255);
+    write_rgb((uint8_t)CTRL(PATTERN_BLINK, BRIGHTNESS_MAX), 10, 20, 30);
+    write_rgb((uint8_t)(CTRL(PATTERN_BLINK, BRIGHTNESS_MAX) | 0x0F), 10, 20, 30);
+    CHECK(light() == 0);
+    write_rgb((uint8_t)CTRL(PATTERN_BLINK, BRIGHTNESS_MAX), 10, 20, 31);
+    CHECK(light() > 0);
 
-    /* and it repeats exactly */
-    unsigned first = light();
-    ticks(BREATHE_PERIOD);
-    CHECK(light() == first);
+    /* the same light asked for through the other mode is not a change */
+    lamp_write_ansi(blink);
+    ticks(BLINK_PERIOD / 2 + 10);
+    CHECK(light() == 0);
+    write_rgb(blink & 0xF0, palette[ANSI_red].r, palette[ANSI_red].g,
+              palette[ANSI_red].b);
+    CHECK(light() == 0);
+    CHECK(feature(FEAT_MODE) == REPORT_ID_RGB);
 }
 
 static void test_suspend(void)
@@ -535,7 +738,7 @@ static void test_suspend(void)
     uint8_t grb[3];
 
     lamp_init();
-    lamp_host_write(PATTERN_ok);
+    lamp_write_ansi(0x32);
     lamp_render(grb, 1);
     CHECK(grb[0] == 0 && grb[1] == 0 && grb[2] == 0);
     lamp_render(grb, 0);
@@ -544,19 +747,20 @@ static void test_suspend(void)
 
 int main(void)
 {
-    test_table();
+    test_configuration();
     test_power_up();
-    test_every_row();
-    test_undefined_numbers();
+    test_ansi_mode();
+    test_rgb_mode();
+    test_modes_agree();
+    test_patterns();
     test_brightness();
     test_timeout();
-    test_regular_writes_never_time_out();
+    test_either_mode_keeps_the_lamp_alive();
+    test_ignored_writes();
     test_boot_times_out_too();
     test_timeout_setting();
     test_link_reset();
-    test_blink_timing();
     test_rewrite_does_not_restart_animation();
-    test_breathe();
     test_suspend();
 
     printf("test_lamp: %d checks, %d failed\n", checks, failures);

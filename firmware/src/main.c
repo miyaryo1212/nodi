@@ -1,8 +1,9 @@
 /*
  * usb-status-lamp firmware for the WCH CH552E
  *
- * The host writes one byte (colour and mode) as a HID Output report; this
- * shows it on a WS2812B. If the host stops writing, the lamp says so.
+ * The host writes a colour as a HID Output report, either one of 16 ANSI
+ * colours or an RGB value, with a pattern and a brightness; this shows it on
+ * a WS2812B. If the host stops writing, the lamp says so.
  * See docs/protocol.md.
  *
  * SPDX-License-Identifier: MIT
@@ -107,15 +108,23 @@ static void enter_bootloader(void)
 static void handle_usb_events(void)
 {
     uint8_t events;
-    uint8_t state;
-    uint8_t brightness;
+    uint8_t mode;
+    uint8_t data[4];
+    uint8_t ignored;
+    uint8_t limit;
     uint16_t timeout;
 
     EA = 0;
     events = usb_events;
     usb_events = 0;
-    state = usb_rx_state;
-    brightness = usb_rx_brightness;
+    mode = usb_rx_mode;
+    data[0] = usb_rx_data[0];
+    data[1] = usb_rx_data[1];
+    data[2] = usb_rx_data[2];
+    data[3] = usb_rx_data[3];
+    ignored = usb_rx_ignored;
+    usb_rx_ignored = 0;
+    limit = usb_rx_limit;
     timeout = usb_rx_timeout;
     EA = 1;
 
@@ -123,11 +132,20 @@ static void handle_usb_events(void)
         lamp_link_reset();
     }
     if (events & USB_EVT_CONFIG) {
-        lamp_set_brightness(brightness);
+        lamp_set_limit(limit);
         lamp_set_timeout(timeout);
     }
-    if (events & USB_EVT_STATE) {
-        lamp_host_write(state);
+    /* Ignored reports first: when a good one arrived in the same batch, it
+     * is the more recent word and clears the "last one was ignored" flag. */
+    if (events & USB_EVT_IGNORED) {
+        lamp_write_ignored(ignored);
+    }
+    if (events & USB_EVT_WRITE) {
+        if (mode == REPORT_ID_ANSI) {
+            lamp_write_ansi(data[0]);
+        } else {
+            lamp_write_rgb(data);
+        }
     }
     if (events & USB_EVT_BOOTLOADER) {
         enter_bootloader();

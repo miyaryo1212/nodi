@@ -5,13 +5,16 @@
 One file, standard library only (Python 3.8+).
 
     usb-status-lamp set ok
-    usb-status-lamp set 4
-    usb-status-lamp patterns
+    usb-status-lamp set ansi 2 --pattern breathe --brightness high
+    usb-status-lamp set rgb FF8000 --pattern double
     usb-status-lamp status
     usb-status-lamp run --check /usr/local/lib/usb-status-lamp/check-systemd.sh
 
-The protocol is described in docs/protocol.md. The pattern table below must
-match PATTERN_TABLE in firmware/src/config.h (the tests compare them).
+The lamp takes a colour in one of two forms, each with a pattern and a
+brightness: one of 16 ANSI colours (report 0x01) or an RGB value (report
+0x02). The names "ok", "error" and so on are presets kept in this file, not
+in the lamp. The protocol is described in docs/protocol.md; the constants
+below must match firmware/src/protocol.h (the tests compare them).
 """
 
 import argparse
@@ -24,51 +27,73 @@ import subprocess
 import sys
 import time
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 # pid.codes test PID: not unique. The name is checked as well.
 USB_VID = 0x1209
 USB_PID = 0x0001
 PRODUCT_NAME = "USB Status Lamp"
 
-PROTOCOL_VERSION = 2
+PROTOCOL_VERSION = 3
 
-# The lamp shows patterns: a colour and a way of lighting it. The host
-# writes the number of a pattern; the table itself lives in the firmware.
-# (number, name, colour, mode, meaning)
-PATTERNS = [
-    (0x00, "off", "off", "solid", "dark"),
-    (0x01, "ok", "green", "solid", "all is well"),
-    (0x02, "maintenance", "blue", "solid", "being worked on"),
-    (0x03, "warning", "yellow", "solid", "worth a look"),
-    (0x04, "error", "red", "solid", "something failed"),
-    (0x05, "critical", "red", "fast", "needs someone now"),
-    (0x06, "attention", "yellow", "blink", "needs someone soon"),
-    (0x07, "busy", "blue", "breathe", "update or backup running"),
-    (0x08, "standby", "green", "breathe", "idle, waiting"),
-    (0xFE, "boot", "white", "breathe",
-     "no word from the host yet (the lamp shows this by itself)"),
-    (0xFF, "unknown", "purple", "blink",
-     "the host went quiet (the lamp shows this by itself)"),
-]
-MODES = ("solid", "blink", "fast", "breathe")
-PATTERN_BOOT = 0xFE
-PATTERN_UNKNOWN = 0xFF
+REPORT_ID_ANSI = 0x01      # 2 bytes: ID, control + colour
+REPORT_ID_RGB = 0x02       # 5 bytes: ID, control, R, G, B
+REPORT_ID_FEATURE = 0x03   # 14 bytes, see FEAT_* below
+ANSI_REPORT_SIZE = 2
+RGB_REPORT_SIZE = 5
+FEATURE_REPORT_SIZE = 14
 
-OUTPUT_REPORT_SIZE = 1
-FEATURE_REPORT_SIZE = 8
-FEAT_STATE = 0
-FEAT_SHOWN = 1
+# Control field, the same in both modes: bit 7-6 pattern, bit 5-4 brightness.
+# The position in each tuple is the value of the field.
+PATTERNS = ("solid", "blink", "double", "breathe")
+BRIGHTNESS = ("standard", "low", "high", "max")
+BRIGHTNESS_PERCENT = (25, 10, 50, 100)  # of the brightness limit
+CTRL_PATTERN_SHIFT = 6
+CTRL_BRIGHTNESS_SHIFT = 4
+
+# ANSI colour numbers. What each one looks like on the LED is decided by
+# the palette in the firmware (firmware/src/config.h).
+ANSI_COLORS = (
+    "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+    "bright-black", "bright-red", "bright-green", "bright-yellow",
+    "bright-blue", "bright-magenta", "bright-cyan", "bright-white",
+)
+ANSI_ALIASES = {"off": 0, "gray": 8, "grey": 8}
+
+# Presets: names for what a light means on this machine. They exist only
+# here, on the host; the lamp just gets the colour, pattern and brightness.
+# name: (ANSI colour, pattern, brightness, meaning)
+PRESETS = {
+    "off": ("black", "solid", "standard", "dark"),
+    "ok": ("green", "solid", "standard", "all is well"),
+    "maintenance": ("blue", "solid", "standard", "being worked on"),
+    "warning": ("yellow", "solid", "standard", "worth a look"),
+    "error": ("red", "solid", "standard", "something failed"),
+    "critical": ("red", "double", "max", "needs someone now"),
+    "attention": ("yellow", "blink", "standard", "needs someone soon"),
+    "busy": ("blue", "breathe", "standard", "update or backup running"),
+    "standby": ("green", "breathe", "standard", "idle, waiting"),
+}
+
+# Feature report (offsets include the Report ID at 0)
+FEAT_ID = 0
+FEAT_PROTOCOL = 1
 FEAT_FLAGS = 2
-FEAT_BRIGHTNESS = 3
-FEAT_TIMEOUT_L = 4
-FEAT_TIMEOUT_H = 5
-FEAT_PROTOCOL = 6
-FEAT_COMMAND = 7
+FEAT_IGNORED = 3
+FEAT_MODE = 4
+FEAT_LAST = 5
+FEAT_R = 6
+FEAT_G = 7
+FEAT_B = 8
+FEAT_LIMIT = 9
+FEAT_TIMEOUT_L = 10
+FEAT_TIMEOUT_H = 11
+FEAT_COMMAND_A = 12
+FEAT_COMMAND_B = 13
 FLAG_STALE = 0x01
 FLAG_BOOT = 0x02
-FLAG_UNDEFINED = 0x04
-BOOTLOADER_MAGIC = (0x07, 0xB0)  # bytes 6 and 7 of a Feature report
+FLAG_IGNORED = 0x04
+BOOTLOADER_MAGIC = (0xB0, 0x07)  # the last two bytes of a Feature report
 
 
 class LampError(Exception):
@@ -76,74 +101,220 @@ class LampError(Exception):
 
 
 # --------------------------------------------------------------------------
-# pattern number <-> text
-
-
-def appearance(color, mode):
-    """What a pattern looks like, as one word: 'green', 'red-fast'."""
-    if mode == "solid" or color == "off":
-        return color
-    return "%s-%s" % (color, mode)
+# what to show
 
 
 def _word(text):
-    """'red:fast', 'red fast', 'Red_Fast' and 'red-fast' are one word."""
-    return "-".join(
-        text.lower().replace(":", " ").replace("_", " ").replace("-", " ")
-        .split()
+    """'bright_red', 'Bright Red' and 'bright-red' are one word."""
+    return "-".join(text.lower().replace("_", " ").replace("-", " ").split())
+
+
+def _index(names, text, what):
+    """A name from `names`, or its number, as the number."""
+    word = _word(text)
+    if word in names:
+        return names.index(word)
+    try:
+        value = int(text, 0)
+    except ValueError:
+        raise LampError(
+            "unknown %s %r (known: %s)" % (what, text, ", ".join(names))
+        )
+    if not 0 <= value < len(names):
+        raise LampError(
+            "%s %s is out of range 0..%d" % (what, text, len(names) - 1)
+        )
+    return value
+
+
+def parse_color(text):
+    word = _word(text)
+    if word in ANSI_ALIASES:
+        return ANSI_ALIASES[word]
+    return _index(ANSI_COLORS, text, "ANSI colour")
+
+
+def parse_rgb(words):
+    """'FF8000', '#ff8000', '255,128,0' or three numbers -> (r, g, b)."""
+    parts = " ".join(words).replace(",", " ").split()
+    if len(parts) == 1:
+        digits = parts[0].lstrip("#")
+        if len(digits) == 6:
+            try:
+                value = int(digits, 16)
+            except ValueError:
+                value = None
+            if value is not None:
+                return (value >> 16, (value >> 8) & 0xFF, value & 0xFF)
+    elif len(parts) == 3:
+        try:
+            rgb = tuple(int(part, 0) for part in parts)
+        except ValueError:
+            rgb = None
+        if rgb is not None and all(0 <= channel <= 255 for channel in rgb):
+            return rgb
+    raise LampError(
+        "expected an RGB colour like FF8000 or 255,128,0, got %r"
+        % " ".join(words)
     )
 
 
-def _names():
-    """Everything a pattern can be called -> its number.
+class Light:
+    """A colour (ANSI number or RGB), a pattern and a brightness."""
 
-    A pattern has a name for what it means ('ok') and can also be called
-    by what it looks like ('green', 'red-fast'). When two patterns look
-    the same, the look refers to the one with the lower number.
-    """
-    names = {}
-    for number, name, color, mode, _ in PATTERNS:
-        names.setdefault(_word(appearance(color, mode)), number)
-    for number, name, color, mode, _ in PATTERNS:
-        names[_word(name)] = number
-    return names
+    def __init__(self, color=None, rgb=None, pattern=0, brightness=0):
+        if (color is None) == (rgb is None):
+            raise ValueError("give either an ANSI colour or an RGB value")
+        self.color = color
+        self.rgb = tuple(rgb) if rgb is not None else None
+        self.pattern = pattern
+        self.brightness = brightness
+
+    def __eq__(self, other):
+        return isinstance(other, Light) and self.report() == other.report()
+
+    def __hash__(self):
+        return hash(self.report())
+
+    @property
+    def control(self):
+        return (self.pattern << CTRL_PATTERN_SHIFT) | (
+            self.brightness << CTRL_BRIGHTNESS_SHIFT
+        )
+
+    def report(self):
+        """The Output report, Report ID first."""
+        if self.rgb is None:
+            return bytes([REPORT_ID_ANSI, self.control | self.color])
+        return bytes([REPORT_ID_RGB, self.control]) + bytes(self.rgb)
+
+    def preset(self):
+        """Name of the preset that is exactly this light, or None."""
+        for name in PRESETS:
+            if preset_light(name) == self:
+                return name
+        return None
+
+    def describe(self):
+        if self.rgb is None:
+            what = "ansi %s (%d)" % (ANSI_COLORS[self.color], self.color)
+        else:
+            what = "rgb %02x%02x%02x" % self.rgb
+        text = "%s, %s, %s" % (
+            what, PATTERNS[self.pattern], BRIGHTNESS[self.brightness]
+        )
+        name = self.preset()
+        return "%s: %s" % (name, text) if name else text
 
 
-def find_pattern(number):
-    for row in PATTERNS:
-        if row[0] == number:
-            return row
+def preset_light(name):
+    color, pattern, brightness, _ = PRESETS[name]
+    return Light(
+        color=ANSI_COLORS.index(color),
+        pattern=PATTERNS.index(pattern),
+        brightness=BRIGHTNESS.index(brightness),
+    )
+
+
+def light_from_report(mode, first, rgb):
+    """Rebuild what was written from the lamp's Feature report."""
+    pattern = first >> CTRL_PATTERN_SHIFT
+    brightness = (first >> CTRL_BRIGHTNESS_SHIFT) & 3
+    if mode == REPORT_ID_ANSI:
+        return Light(color=first & 0x0F, pattern=pattern, brightness=brightness)
+    if mode == REPORT_ID_RGB:
+        return Light(rgb=rgb, pattern=pattern, brightness=brightness)
     return None
 
 
-def parse_state(text):
-    """Turn 'ok', 'green', 'red-fast', 'red:fast', '4' or '0x04' into a
-    pattern number."""
-    text = text.strip()
+def make_light(words, pattern=None, brightness=None):
+    """Turn the words of a `set` command into a Light.
+
+        ok                      a preset
+        ansi 2 | ansi green     an ANSI colour, by number or name
+        green                   the same, without the word "ansi"
+        rgb FF8000              an RGB colour
+
+    A pattern and a brightness may follow as plain words ("ok breathe",
+    "ansi 2 breathe high") or come from --pattern / --brightness; either
+    way they replace what a preset says.
+    """
+    words = list(words)
+    if not words:
+        raise LampError("expected a preset, 'ansi <colour>' or 'rgb <colour>'")
+
+    # trailing words that name a pattern or a brightness
+    rest = []
+    for word in words[1:]:
+        name = _word(word)
+        if name in PATTERNS:
+            if pattern is not None:
+                raise LampError("more than one pattern given")
+            pattern = name
+        elif name in BRIGHTNESS:
+            if brightness is not None:
+                raise LampError("more than one brightness given")
+            brightness = name
+        else:
+            rest.append(word)
+
+    kind = _word(words[0])
+    if kind == "rgb":
+        light = Light(rgb=parse_rgb(rest))
+    elif kind == "ansi":
+        if len(rest) != 1:
+            raise LampError("expected one ANSI colour (0..15 or a name)")
+        light = Light(color=parse_color(rest[0]))
+    else:
+        if rest:
+            raise LampError("did not understand %r" % " ".join(rest))
+        if kind in PRESETS:
+            light = preset_light(kind)
+        elif kind in ANSI_COLORS or kind in ANSI_ALIASES:
+            light = Light(color=parse_color(kind))
+        else:
+            raise LampError(
+                "unknown preset or colour %r (presets: %s; or 'ansi "
+                "<colour>', 'rgb <RRGGBB>')" % (words[0], ", ".join(PRESETS))
+            )
+
+    if pattern is not None:
+        light.pattern = _index(PATTERNS, pattern, "pattern")
+    if brightness is not None:
+        light.brightness = _index(BRIGHTNESS, brightness, "brightness")
+    return light
+
+
+class _QuietParser(argparse.ArgumentParser):
+    def error(self, message):
+        raise LampError(message)
+
+
+def _light_arguments(parser):
+    parser.add_argument("words", nargs="+", metavar="WHAT")
+    parser.add_argument(
+        "-p", "--pattern", metavar="PATTERN",
+        help="%s (or 0..3)" % ", ".join(PATTERNS),
+    )
+    parser.add_argument(
+        "-b", "--brightness", metavar="BRIGHTNESS",
+        help="%s (or 0..3): %s %%%% of the brightness limit"
+        % (", ".join(BRIGHTNESS), " / ".join(map(str, BRIGHTNESS_PERCENT))),
+    )
+
+
+def parse_light(text):
+    """One line of text, written like the arguments of `set`."""
+    parser = _QuietParser(add_help=False)
+    _light_arguments(parser)
     try:
-        number = int(text, 0)
-    except ValueError:
-        number = None
-    if number is not None:
-        if not 0 <= number <= 255:
-            raise LampError("pattern number %s is out of range 0..255" % text)
-        return number
-    word = _word(text)
-    names = _names()
-    if word not in names:
-        raise LampError(
-            "unknown pattern %r (known: %s; or a number 0..255)"
-            % (text, ", ".join(row[1] for row in PATTERNS))
-        )
-    return names[word]
-
-
-def describe_state(number):
-    """'ok (1, green)', or '200 (not in the table)'."""
-    row = find_pattern(number)
-    if row is None:
-        return "%d (not in the table)" % number
-    return "%s (%d, %s)" % (row[1], number, appearance(row[2], row[3]))
+        tokens = shlex.split(text)
+    except ValueError as error:
+        raise LampError(str(error))
+    if not tokens:
+        raise LampError("expected a preset, 'ansi <colour>' or 'rgb <colour>'")
+    args = parser.parse_args(tokens)
+    return make_light(args.words, args.pattern, args.brightness)
 
 
 # --------------------------------------------------------------------------
@@ -167,8 +338,8 @@ def HIDIOCGFEATURE(length):
 class HidrawTransport:
     """The three things the lamp needs from a hidraw node.
 
-    The device has no report IDs, so every buffer starts with a 0 byte that
-    the kernel strips (write) or leaves alone (feature).
+    The device uses Report IDs, so every buffer starts with the ID, just as
+    the reports are laid out in docs/protocol.md.
     """
 
     def __init__(self, path):
@@ -188,17 +359,17 @@ class HidrawTransport:
             os.close(self.fd)
             self.fd = None
 
-    def write_output(self, data):
-        os.write(self.fd, b"\x00" + bytes(data))
+    def write_output(self, report):
+        os.write(self.fd, bytes(report))
 
-    def get_feature(self, length):
-        buffer = bytearray(1 + length)
-        fcntl.ioctl(self.fd, HIDIOCGFEATURE(len(buffer)), buffer, True)
-        return bytes(buffer[1:])
+    def get_feature(self, report_id, length):
+        buffer = bytearray(length)
+        buffer[0] = report_id
+        count = fcntl.ioctl(self.fd, HIDIOCGFEATURE(length), buffer, True)
+        return bytes(buffer[:count])
 
-    def set_feature(self, data):
-        buffer = b"\x00" + bytes(data)
-        fcntl.ioctl(self.fd, HIDIOCSFEATURE(len(buffer)), buffer)
+    def set_feature(self, report):
+        fcntl.ioctl(self.fd, HIDIOCSFEATURE(len(report)), bytes(report))
 
 
 def find_devices(sys_root="/sys", dev_root="/dev"):
@@ -242,14 +413,20 @@ def open_lamp(device=None):
 
 class Status:
     def __init__(self, report):
-        if len(report) < FEATURE_REPORT_SIZE:
-            raise LampError("short feature report (%d bytes)" % len(report))
-        self.state = report[FEAT_STATE]
-        self.shown = report[FEAT_SHOWN]
-        self.flags = report[FEAT_FLAGS]
-        self.brightness = report[FEAT_BRIGHTNESS]
-        self.timeout = report[FEAT_TIMEOUT_L] | (report[FEAT_TIMEOUT_H] << 8)
+        if (len(report) < FEATURE_REPORT_SIZE
+                or report[FEAT_ID] != REPORT_ID_FEATURE):
+            raise LampError(
+                "unexpected feature report (%d bytes): is the lamp's "
+                "firmware older than this tool?" % len(report)
+            )
         self.protocol = report[FEAT_PROTOCOL]
+        self.flags = report[FEAT_FLAGS]
+        self.ignored = report[FEAT_IGNORED]
+        self.mode = report[FEAT_MODE]
+        self.last = report[FEAT_LAST]
+        self.rgb = (report[FEAT_R], report[FEAT_G], report[FEAT_B])
+        self.limit = report[FEAT_LIMIT]
+        self.timeout = report[FEAT_TIMEOUT_L] | (report[FEAT_TIMEOUT_H] << 8)
 
     @property
     def stale(self):
@@ -260,30 +437,49 @@ class Status:
         return bool(self.flags & FLAG_BOOT)
 
     @property
-    def undefined(self):
-        return bool(self.flags & FLAG_UNDEFINED)
+    def last_ignored(self):
+        return bool(self.flags & FLAG_IGNORED)
+
+    @property
+    def written(self):
+        """The last accepted write as a Light, or None."""
+        return light_from_report(self.mode, self.last, self.rgb)
 
     def lines(self):
         if self.stale:
-            note = ": no update for %d s" % self.timeout
-        elif self.undefined:
-            note = ": the last write is not a pattern this lamp knows"
+            showing = ('the lamp\'s own "unknown" display: no report for '
+                       "%d s" % self.timeout)
         elif self.waiting:
-            note = ": waiting for the first update"
+            showing = ('the lamp\'s own "boot" display: waiting for the '
+                       "first report")
         else:
-            note = ""
+            showing = "what was last written"
+        written = self.written
+        if written is None:
+            last = "nothing yet"
+        else:
+            last = written.describe()
+            if written.rgb is None:
+                last += " -> LED colour %02x%02x%02x" % self.rgb
         lines = [
-            "showing:    %s%s" % (describe_state(self.shown), note),
-            "last write: %s" % describe_state(self.state),
-            "brightness: %d" % self.brightness,
-            "timeout:    %s"
+            "showing:          %s" % showing,
+            "last write:       %s" % last,
+            "brightness limit: %d of 255" % self.limit,
+            "timeout:          %s"
             % ("%d s" % self.timeout if self.timeout else "off"),
-            "protocol:   %d" % self.protocol,
         ]
+        if self.ignored or self.last_ignored:
+            count = ("%d or more" if self.ignored == 255 else "%d") % self.ignored
+            lines.append(
+                "ignored reports:  %s%s"
+                % (count, " (the most recent report was one of them)"
+                   if self.last_ignored else "")
+            )
+        lines.append("protocol:         %d" % self.protocol)
         if self.protocol != PROTOCOL_VERSION:
             lines.append(
-                "note:       this tool speaks protocol %d; pattern numbers "
-                "and names may not match the lamp" % PROTOCOL_VERSION
+                "note:             this tool speaks protocol %d; what it "
+                "shows here may be wrong" % PROTOCOL_VERSION
             )
         return lines
 
@@ -295,45 +491,48 @@ class Lamp:
     def close(self):
         self.transport.close()
 
-    def write_state(self, state):
-        self.transport.write_output(bytes([state & 0xFF]))
+    def write(self, light):
+        self.transport.write_output(light.report())
 
     def status(self):
-        return Status(self.transport.get_feature(FEATURE_REPORT_SIZE))
+        return Status(
+            self.transport.get_feature(REPORT_ID_FEATURE, FEATURE_REPORT_SIZE)
+        )
 
-    def configure(self, brightness=None, timeout=None):
-        """Change brightness and/or timeout, keeping the other one."""
+    def _settings(self, limit, timeout):
         current = self.status()
-        if brightness is None:
-            brightness = current.brightness
+        if limit is None:
+            limit = current.limit
         if timeout is None:
             timeout = current.timeout
-        if not 0 <= brightness <= 255:
-            raise LampError("brightness must be 0..255")
+        if not 0 <= limit <= 255:
+            raise LampError("the brightness limit must be 0..255")
         if not 0 <= timeout <= 65535:
-            raise LampError("timeout must be 0..65535 seconds")
+            raise LampError("the timeout must be 0..65535 seconds")
         report = bytearray(FEATURE_REPORT_SIZE)
-        report[FEAT_BRIGHTNESS] = brightness
+        report[FEAT_ID] = REPORT_ID_FEATURE
+        report[FEAT_LIMIT] = limit
         report[FEAT_TIMEOUT_L] = timeout & 0xFF
         report[FEAT_TIMEOUT_H] = timeout >> 8
-        self.transport.set_feature(report)
+        return report
+
+    def configure(self, limit=None, timeout=None):
+        """Change the brightness limit and/or the timeout, keeping the
+        other one."""
+        self.transport.set_feature(self._settings(limit, timeout))
 
     def enter_bootloader(self):
-        current = self.status()
-        report = bytearray(FEATURE_REPORT_SIZE)
-        report[FEAT_BRIGHTNESS] = current.brightness
-        report[FEAT_TIMEOUT_L] = current.timeout & 0xFF
-        report[FEAT_TIMEOUT_H] = current.timeout >> 8
-        report[FEAT_PROTOCOL], report[FEAT_COMMAND] = BOOTLOADER_MAGIC
+        report = self._settings(None, None)
+        report[FEAT_COMMAND_A], report[FEAT_COMMAND_B] = BOOTLOADER_MAGIC
         self.transport.set_feature(report)
 
 
 # --------------------------------------------------------------------------
-# run: ask a check command for the state, write it, repeat
+# run: ask a check command what to show, write it, repeat
 
 
 def run_check(command, timeout):
-    """Run the check command. Return the state it printed, or None."""
+    """Run the check command. Return the Light it asked for, or None."""
     try:
         result = subprocess.run(
             command,
@@ -360,7 +559,7 @@ def run_check(command, timeout):
         log("check printed nothing")
         return None
     try:
-        return parse_state(lines[0])
+        return parse_light(lines[0])
     except LampError as error:
         log("check printed %r: %s" % (lines[0], error))
         return None
@@ -388,7 +587,7 @@ class Runner:
         check,
         interval=20.0,
         check_timeout=10.0,
-        brightness=None,
+        limit=None,
         timeout=None,
         device=None,
         opener=open_lamp,
@@ -397,7 +596,7 @@ class Runner:
         self.check = check
         self.interval = interval
         self.check_timeout = check_timeout
-        self.brightness = brightness
+        self.limit = limit
         self.timeout = timeout
         self.device = device
         self.opener = opener
@@ -415,9 +614,9 @@ class Runner:
             return True
         try:
             lamp = self.opener(self.device)
-            if self.brightness is not None or self.timeout is not None:
+            if self.limit is not None or self.timeout is not None:
                 # the settings are volatile: apply them on every (re)connect
-                lamp.configure(self.brightness, self.timeout)
+                lamp.configure(self.limit, self.timeout)
         except (LampError, OSError) as error:
             if not self.reported_missing:
                 log("%s; will keep trying" % error)
@@ -439,24 +638,24 @@ class Runner:
         self.lamp = None
 
     def step(self):
-        """One round: check, then write. Returns the pattern number
-        written, or None."""
-        state = run_check(self.check, self.check_timeout)
-        if state is None or not self._connect():
+        """One round: check, then write. Returns the Light written, or
+        None."""
+        light = run_check(self.check, self.check_timeout)
+        if light is None or not self._connect():
             return None
         try:
             # Written every round even when unchanged: the write is what
             # tells the lamp that the host is alive.
-            self.lamp.write_state(state)
+            self.lamp.write(light)
         except OSError as error:
             self._disconnect(error)
             return None
-        if state != self.last:
-            log("pattern: %s" % describe_state(state))
-            self.last = state
-        return state
+        if light != self.last:
+            log("showing %s" % light.describe())
+            self.last = light
+        return light
 
-    def loop(self, exit_state=None):
+    def loop(self, exit_light=None):
         while not self.stopping:
             self.step()
             waited = 0.0
@@ -464,9 +663,9 @@ class Runner:
                 pause = min(1.0, self.interval - waited)
                 self.sleep(pause)
                 waited += pause
-        if exit_state is not None and self._connect():
+        if exit_light is not None and self._connect():
             try:
-                self.lamp.write_state(exit_state)
+                self.lamp.write(exit_light)
             except OSError:
                 pass
 
@@ -489,44 +688,57 @@ def build_parser():
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
     sub.required = True
 
-    p = sub.add_parser("list", help="list the lamps that are plugged in")
+    sub.add_parser("list", help="list the lamps that are plugged in")
 
     p = sub.add_parser(
         "set",
-        help="show a pattern",
-        description="PATTERN is a name (%s), what a pattern looks like "
-        "(green, red-fast, ...) or a number 0..255. See: usb-status-lamp "
-        "patterns." % ", ".join(row[1] for row in PATTERNS),
+        help="show something",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="WHAT is one of:\n"
+        "  a preset           %s\n"
+        "  ansi COLOUR        one of 16 ANSI colours, 0..15 or a name "
+        "(usb-status-lamp colors)\n"
+        "  rgb RRGGBB         any colour, as hex or as R,G,B\n\n"
+        "examples:\n"
+        "  usb-status-lamp set ok\n"
+        "  usb-status-lamp set ansi 2 --pattern breathe --brightness high\n"
+        "  usb-status-lamp set rgb FF8000 --pattern double\n"
+        "  usb-status-lamp set error blink\n"
+        % " ".join(PRESETS),
     )
-    p.add_argument("state", nargs="+", metavar="PATTERN")
+    _light_arguments(p)
 
-    p = sub.add_parser("patterns", help="list the patterns this tool knows")
+    sub.add_parser("off", help="same as: set off")
+    sub.add_parser("presets", help="list the presets (ok, error, ...)")
+    sub.add_parser("colors", help="list the ANSI colours")
+    sub.add_parser("status", help="read back what the lamp is doing")
 
-    p = sub.add_parser("off", help="same as: set off")
-
-    p = sub.add_parser("status", help="read back what the lamp is doing")
-
-    p = sub.add_parser("brightness", help="set the brightness (volatile)")
+    p = sub.add_parser(
+        "limit",
+        help="set the brightness limit: what 100 %% brightness means "
+        "(volatile; default 128)",
+    )
     p.add_argument("value", type=int, metavar="0..255")
 
     p = sub.add_parser(
         "timeout",
-        help="seconds without an update before the lamp shows 'unknown' "
+        help="seconds without a report before the lamp shows 'unknown' "
         "(0 = never; volatile)",
     )
     p.add_argument("seconds", type=int, metavar="SECONDS")
 
-    p = sub.add_parser(
+    sub.add_parser(
         "bootloader", help="restart the lamp into its USB bootloader"
     )
 
     p = sub.add_parser(
         "run",
-        help="run a check command again and again and show what it prints",
+        help="run a check command again and again and show what it asks for",
         description="CHECK is run every INTERVAL seconds. It prints one "
-        "line, a pattern name or number (for example 'ok' or '4'), and "
-        "exits with 0. Anything else writes nothing, and the lamp shows "
-        "'unknown' once its timeout is over.",
+        "line, written like the arguments of `set` (for example 'ok', "
+        "'error blink' or 'rgb FF8000 --pattern double'), and exits with "
+        "0. Anything else writes nothing, and the lamp shows 'unknown' "
+        "once its timeout is over.",
     )
     p.add_argument(
         "--check",
@@ -538,13 +750,16 @@ def build_parser():
     p.add_argument(
         "--check-timeout", type=float, default=10.0, metavar="SECONDS"
     )
-    p.add_argument("--brightness", type=int, metavar="0..255")
-    p.add_argument("--timeout", type=int, metavar="SECONDS")
+    p.add_argument("--limit", type=int, metavar="0..255",
+                   help="brightness limit to set whenever the lamp appears")
+    p.add_argument("--timeout", type=int, metavar="SECONDS",
+                   help="timeout to set whenever the lamp appears")
     p.add_argument(
         "--exit-state",
-        metavar="PATTERN",
-        help="pattern to leave behind on SIGTERM/SIGINT (default: leave "
-        "the last one; the lamp then shows 'unknown' after its timeout)",
+        metavar="WHAT",
+        help="what to leave behind on SIGTERM/SIGINT, written like the "
+        "arguments of `set` (default: leave the last one; the lamp then "
+        "shows 'unknown' after its timeout)",
     )
     return parser
 
@@ -568,29 +783,36 @@ def dispatch(args):
             print(path)
         return 0 if devices else 1
 
-    if args.command == "patterns":
-        for number, name, color, mode, meaning in PATTERNS:
-            print("%3d  0x%02X  %-12s %-14s %s"
-                  % (number, number, name, appearance(color, mode), meaning))
+    if args.command == "presets":
+        for name, (color, pattern, brightness, meaning) in PRESETS.items():
+            print("%-12s ansi %-7s %-8s %-9s report %s   %s" % (
+                name, color, pattern, brightness,
+                " ".join("%02x" % byte for byte in preset_light(name).report()),
+                meaning))
+        return 0
+
+    if args.command == "colors":
+        for number, name in enumerate(ANSI_COLORS):
+            print("%2d  %s" % (number, name))
         return 0
 
     if args.command == "run":
         return command_run(args)
 
+    light = None
+    if args.command == "set":
+        light = make_light(args.words, args.pattern, args.brightness)
+    elif args.command == "off":
+        light = preset_light("off")
+
     lamp = open_lamp(args.device)
     try:
-        if args.command == "set":
-            state = parse_state(" ".join(args.state))
-            if find_pattern(state) is None:
-                log("%d is not in this tool's table; the lamp shows "
-                    "'unknown' unless its firmware has that row" % state)
-            lamp.write_state(state)
-        elif args.command == "off":
-            lamp.write_state(0)
+        if light is not None:
+            lamp.write(light)
         elif args.command == "status":
             print("\n".join(lamp.status().lines()))
-        elif args.command == "brightness":
-            lamp.configure(brightness=args.value)
+        elif args.command == "limit":
+            lamp.configure(limit=args.value)
         elif args.command == "timeout":
             lamp.configure(timeout=args.seconds)
         elif args.command == "bootloader":
@@ -606,24 +828,24 @@ def command_run(args):
         raise LampError("--check is empty")
     if args.interval <= 0:
         raise LampError("--interval must be positive")
-    if args.brightness is not None and not 0 <= args.brightness <= 255:
-        raise LampError("--brightness must be 0..255")
+    if args.limit is not None and not 0 <= args.limit <= 255:
+        raise LampError("--limit must be 0..255")
     if args.timeout is not None and not 0 <= args.timeout <= 65535:
         raise LampError("--timeout must be 0..65535")
-    exit_state = (
-        parse_state(args.exit_state) if args.exit_state is not None else None
+    exit_light = (
+        parse_light(args.exit_state) if args.exit_state is not None else None
     )
     runner = Runner(
         check,
         interval=args.interval,
         check_timeout=args.check_timeout,
-        brightness=args.brightness,
+        limit=args.limit,
         timeout=args.timeout,
         device=args.device,
     )
     signal.signal(signal.SIGTERM, runner.stop)
     signal.signal(signal.SIGINT, runner.stop)
-    runner.loop(exit_state)
+    runner.loop(exit_light)
     return 0
 
 

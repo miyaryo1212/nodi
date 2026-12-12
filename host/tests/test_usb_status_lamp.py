@@ -23,13 +23,17 @@ import usb_status_lamp as usl  # noqa: E402
 class FakeLampDevice:
     """A model of the firmware's side of the protocol (docs/protocol.md)."""
 
-    TABLE = [row[0] for row in usl.PATTERNS]
+    # what the firmware's palette says for a few colours (config.h)
+    PALETTE = {0: (0, 0, 0), 1: (255, 0, 0), 2: (0, 255, 0), 4: (0, 0, 255)}
 
     def __init__(self):
         self.protocol = usl.PROTOCOL_VERSION
-        self.state = 0
+        self.mode = 0
+        self.last = 0
+        self.rgb = (0, 0, 0)
         self.flags = usl.FLAG_BOOT
-        self.brightness = 32
+        self.ignored = 0
+        self.limit = 128
         self.timeout = 60
         self.writes = []
         self.bootloader = False
@@ -37,43 +41,56 @@ class FakeLampDevice:
         self.closed = False
 
     # transport interface
-    def write_output(self, data):
+    def write_output(self, report):
         if self.unplugged:
             raise OSError(19, "No such device")
-        assert len(data) == usl.OUTPUT_REPORT_SIZE
-        self.state = data[0]
-        self.flags = 0 if data[0] in self.TABLE else usl.FLAG_UNDEFINED
-        self.writes.append(data[0])
+        report = bytes(report)
+        self.writes.append(report)
+        if report[0] == usl.REPORT_ID_ANSI and len(report) >= usl.ANSI_REPORT_SIZE:
+            self.mode, self.last = report[0], report[1]
+            self.rgb = self.PALETTE.get(report[1] & 0x0F, (9, 9, 9))
+            self.flags = 0
+        elif report[0] == usl.REPORT_ID_RGB and len(report) >= usl.RGB_REPORT_SIZE:
+            self.mode, self.last = report[0], report[1] & 0xF0
+            self.rgb = tuple(report[2:5])
+            self.flags = 0
+        else:
+            self.ignored = min(255, self.ignored + 1)
+            self.flags |= usl.FLAG_IGNORED
 
-    def get_feature(self, length):
+    def get_feature(self, report_id, length):
         if self.unplugged:
             raise OSError(19, "No such device")
-        shown = self.state
-        if self.flags & (usl.FLAG_STALE | usl.FLAG_UNDEFINED):
-            shown = usl.PATTERN_UNKNOWN
-        elif self.flags & usl.FLAG_BOOT:
-            shown = usl.PATTERN_BOOT
+        if report_id != usl.REPORT_ID_FEATURE:
+            raise OSError(32, "Broken pipe")  # the device answers STALL
         report = bytes(
             [
-                self.state,
-                shown,
+                usl.REPORT_ID_FEATURE,
+                self.protocol,
                 self.flags,
-                self.brightness,
+                self.ignored,
+                self.mode,
+                self.last,
+                self.rgb[0],
+                self.rgb[1],
+                self.rgb[2],
+                self.limit,
                 self.timeout & 0xFF,
                 self.timeout >> 8,
-                self.protocol,
+                0,
                 0,
             ]
         )
         return report[:length]
 
-    def set_feature(self, data):
+    def set_feature(self, report):
         if self.unplugged:
             raise OSError(19, "No such device")
-        assert len(data) == usl.FEATURE_REPORT_SIZE
-        self.brightness = data[usl.FEAT_BRIGHTNESS]
-        self.timeout = data[usl.FEAT_TIMEOUT_L] | (data[usl.FEAT_TIMEOUT_H] << 8)
-        if (data[usl.FEAT_PROTOCOL], data[usl.FEAT_COMMAND]) == usl.BOOTLOADER_MAGIC:
+        assert len(report) == usl.FEATURE_REPORT_SIZE
+        assert report[usl.FEAT_ID] == usl.REPORT_ID_FEATURE
+        self.limit = report[usl.FEAT_LIMIT]
+        self.timeout = report[usl.FEAT_TIMEOUT_L] | (report[usl.FEAT_TIMEOUT_H] << 8)
+        if (report[usl.FEAT_COMMAND_A], report[usl.FEAT_COMMAND_B]) == usl.BOOTLOADER_MAGIC:
             self.bootloader = True
 
     def close(self):
@@ -88,85 +105,185 @@ def quiet(function, *args, **kwargs):
     return result, out.getvalue(), err.getvalue()
 
 
-class PatternTextTest(unittest.TestCase):
-    def test_basic_numbers_are_the_agreed_colours(self):
-        # 0 off, 1 green, 2 blue, 3 yellow, 4 red: fixed
-        for number, color in enumerate(["off", "green", "blue", "yellow", "red"]):
-            row = usl.find_pattern(number)
-            self.assertEqual((row[2], row[3]), (color, "solid"), number)
-            self.assertEqual(usl.parse_state(color), number)
+def report(text):
+    """The Output report for a `set` line, as hex."""
+    return usl.parse_light(text).report().hex()
 
-    def test_names(self):
-        self.assertEqual(usl.parse_state("off"), 0)
-        self.assertEqual(usl.parse_state("ok"), 1)
-        self.assertEqual(usl.parse_state("maintenance"), 2)
-        self.assertEqual(usl.parse_state("warning"), 3)
-        self.assertEqual(usl.parse_state("error"), 4)
-        self.assertEqual(usl.parse_state(" OK \n"), 1)
-        self.assertEqual(usl.parse_state("unknown"), 0xFF)
-        self.assertEqual(usl.parse_state("boot"), 0xFE)
 
-    def test_every_row_by_name_look_and_number(self):
-        for number, name, color, mode, _ in usl.PATTERNS:
-            look = usl.appearance(color, mode)
-            self.assertEqual(usl.parse_state(name), number)
-            self.assertEqual(usl.parse_state(look), number, look)
-            self.assertEqual(usl.parse_state(str(number)), number)
-            self.assertEqual(usl.parse_state("0x%02X" % number), number)
-            self.assertIn(mode, usl.MODES)
+class ReportBytesTest(unittest.TestCase):
+    """The bytes on the wire, against the examples in the protocol."""
 
-    def test_looks(self):
-        critical = usl.parse_state("critical")
-        self.assertEqual(usl.find_pattern(critical)[2:4], ("red", "fast"))
-        for text in ["red-fast", "red:fast", "red fast", "Red_Fast", "RED : FAST"]:
-            self.assertEqual(usl.parse_state(text), critical, text)
+    def test_ansi_example(self):
+        # 0x32 = steady, max brightness, green (ANSI 2)
+        light = usl.Light(color=2, pattern=0, brightness=3)
+        self.assertEqual(light.report(), bytes([0x01, 0x32]))
 
-    def test_names_and_looks_are_unambiguous(self):
-        names = [row[1] for row in usl.PATTERNS]
-        looks = [usl.appearance(row[2], row[3]) for row in usl.PATTERNS]
-        numbers = [row[0] for row in usl.PATTERNS]
-        self.assertEqual(len(set(names)), len(names))
-        self.assertEqual(len(set(looks)), len(looks))
-        self.assertEqual(len(set(numbers)), len(numbers))
-        # a name never means something else as a look
-        for number, name, _, _, _ in usl.PATTERNS:
-            self.assertEqual(usl._names()[name], number)
-        # and a name is never read as a number
-        for name in names + looks:
-            with self.assertRaises(ValueError):
-                int(name, 0)
+    def test_rgb_example(self):
+        # 30 FF 80 00 = steady, max brightness, orange
+        light = usl.Light(rgb=(0xFF, 0x80, 0x00), pattern=0, brightness=3)
+        self.assertEqual(light.report(), bytes([0x02, 0x30, 0xFF, 0x80, 0x00]))
 
-    def test_names_with_underscores(self):
-        # a row added later may be called backup_failed
-        usl.PATTERNS.append((9, "backup_failed", "orange", "blink", ""))
-        self.addCleanup(usl.PATTERNS.pop)
-        for text in ["backup_failed", "backup-failed", "Backup Failed", "9",
-                     "orange-blink"]:
-            self.assertEqual(usl.parse_state(text), 9, text)
-        self.assertEqual(usl.describe_state(9), "backup_failed (9, orange-blink)")
+    def test_every_ansi_byte(self):
+        seen = set()
+        for pattern in range(4):
+            for brightness in range(4):
+                for color in range(16):
+                    data = usl.Light(color=color, pattern=pattern,
+                                     brightness=brightness).report()
+                    self.assertEqual(len(data), usl.ANSI_REPORT_SIZE)
+                    self.assertEqual(data[0], usl.REPORT_ID_ANSI)
+                    self.assertEqual(data[1] >> 6, pattern)
+                    self.assertEqual((data[1] >> 4) & 3, brightness)
+                    self.assertEqual(data[1] & 0x0F, color)
+                    seen.add(data[1])
+        self.assertEqual(len(seen), 256)
 
-    def test_numbers_without_a_row_are_passed_on(self):
-        # newer firmware may know rows this tool does not
-        self.assertEqual(usl.parse_state("200"), 200)
-        self.assertEqual(usl.parse_state("0xC8"), 200)
-        self.assertEqual(usl.parse_state("255"), 255)
+    def test_rgb_control_byte(self):
+        for pattern in range(4):
+            for brightness in range(4):
+                data = usl.Light(rgb=(1, 2, 3), pattern=pattern,
+                                 brightness=brightness).report()
+                self.assertEqual(len(data), usl.RGB_REPORT_SIZE)
+                self.assertEqual(data[0], usl.REPORT_ID_RGB)
+                self.assertEqual(data[1], (pattern << 6) | (brightness << 4))
+                self.assertEqual(data[1] & 0x0F, 0)  # reserved bits are 0
+                self.assertEqual(data[2:], bytes([1, 2, 3]))
+
+    def test_field_order(self):
+        self.assertEqual(usl.PATTERNS, ("solid", "blink", "double", "breathe"))
+        self.assertEqual(usl.BRIGHTNESS, ("standard", "low", "high", "max"))
+        self.assertEqual(usl.BRIGHTNESS_PERCENT, (25, 10, 50, 100))
+
+    def test_light_needs_exactly_one_colour(self):
+        with self.assertRaises(ValueError):
+            usl.Light()
+        with self.assertRaises(ValueError):
+            usl.Light(color=1, rgb=(1, 2, 3))
+
+
+class SetTextTest(unittest.TestCase):
+    def test_the_documented_examples(self):
+        self.assertEqual(report("ok"), "0102")
+        self.assertEqual(report("ansi 2 --pattern breathe --brightness high"), "01e2")
+        self.assertEqual(report("rgb FF8000 --pattern double"), "0280ff8000")
+
+    def test_presets(self):
+        # the former pattern table, as ANSI colours and the four patterns
+        self.assertEqual(report("off"), "0100")
+        self.assertEqual(report("ok"), "0102")            # green, steady
+        self.assertEqual(report("maintenance"), "0104")   # blue, steady
+        self.assertEqual(report("warning"), "0103")       # yellow, steady
+        self.assertEqual(report("error"), "0101")         # red, steady
+        self.assertEqual(report("critical"), "01b1")      # red, double flash, max
+        self.assertEqual(report("attention"), "0143")     # yellow, slow blink
+        self.assertEqual(report("busy"), "01c4")          # blue, breathing
+        self.assertEqual(report("standby"), "01c2")       # green, breathing
+        self.assertEqual(len(usl.PRESETS), 9)
+        for name in usl.PRESETS:
+            self.assertEqual(usl.preset_light(name).preset(), name)
+        # no two presets are the same light
+        lights = [usl.preset_light(name).report() for name in usl.PRESETS]
+        self.assertEqual(len(set(lights)), len(lights))
+
+    def test_preset_with_overrides(self):
+        self.assertEqual(report("ok --brightness low"), "0112")
+        self.assertEqual(report("error blink"), "0141")
+        self.assertEqual(report("critical --pattern solid --brightness standard"), "0101")
+        self.assertEqual(report(" OK \n"), "0102")
+
+    def test_ansi_by_number_and_name(self):
+        for number, name in enumerate(usl.ANSI_COLORS):
+            expected = "01%02x" % number
+            self.assertEqual(report("ansi %d" % number), expected)
+            self.assertEqual(report("ansi 0x%x" % number), expected)
+            self.assertEqual(report("ansi %s" % name), expected)
+            self.assertEqual(report(name), expected)  # "ansi" may be left out
+        self.assertEqual(report("ansi bright_red"), "0109")
+        self.assertEqual(report("ansi 'Bright Red'"), "0109")
+        self.assertEqual(report("ansi gray"), "0108")
+        self.assertEqual(report("ansi off"), "0100")
+
+    def test_ansi_boundaries(self):
+        self.assertEqual(report("ansi 0"), "0100")
+        self.assertEqual(report("ansi 15"), "010f")
+        self.assertEqual(report("ansi 15 -p 3 -b 3"), "01ff")
+        for text in ["ansi 16", "ansi -1", "ansi", "ansi 1 2", "ansi mauve",
+                     "ansi 1.5"]:
+            with self.assertRaises(usl.LampError, msg=text):
+                usl.parse_light(text)
+
+    def test_patterns_and_brightness(self):
+        for value, name in enumerate(usl.PATTERNS):
+            expected = "01%02x" % ((value << 6) | 1)
+            self.assertEqual(report("ansi 1 --pattern %s" % name), expected)
+            self.assertEqual(report("ansi 1 -p %d" % value), expected)
+            self.assertEqual(report("ansi 1 %s" % name), expected)
+            self.assertEqual(report("ansi 1 --pattern=%s" % name.upper()), expected)
+        for value, name in enumerate(usl.BRIGHTNESS):
+            expected = "01%02x" % ((value << 4) | 1)
+            self.assertEqual(report("ansi 1 --brightness %s" % name), expected)
+            self.assertEqual(report("ansi 1 -b %d" % value), expected)
+            self.assertEqual(report("ansi 1 %s" % name), expected)
+        self.assertEqual(report("ansi 1 breathe high"), "01e1")
+        self.assertEqual(report("ansi 1 high breathe"), "01e1")
+        for text in ["ansi 1 --pattern 4", "ansi 1 --pattern sparkle",
+                     "ansi 1 --brightness 4", "ansi 1 --brightness dim",
+                     "ansi 1 --pattern -1", "ansi 1 blink double",
+                     "ansi 1 low high", "ansi 1 blink --pattern solid",
+                     "ok --colour red"]:
+            with self.assertRaises(usl.LampError, msg=text):
+                usl.parse_light(text)
+
+    def test_rgb(self):
+        self.assertEqual(report("rgb FF8000"), "0200ff8000")
+        self.assertEqual(report("rgb ff8000"), "0200ff8000")
+        self.assertEqual(report("rgb '#ff8000'"), "0200ff8000")
+        self.assertEqual(report("rgb 255,128,0"), "0200ff8000")
+        self.assertEqual(report("rgb 255 128 0"), "0200ff8000")
+        self.assertEqual(report("rgb 0xff 0x80 0"), "0200ff8000")
+        self.assertEqual(report("rgb 000000"), "0200000000")
+        self.assertEqual(report("rgb FFFFFF -p breathe -b max"), "02f0ffffff")
+        self.assertEqual(report("rgb 000001 double low"), "0290000001")
+        self.assertEqual(report("rgb 255 128 0 blink"), "0240ff8000")
+
+    def test_rgb_rejects(self):
+        for text in ["rgb", "rgb FF80", "rgb FF800000", "rgb GG8000",
+                     "rgb 256,0,0", "rgb -1,0,0", "rgb 1,2", "rgb 1,2,3,4",
+                     "rgb red"]:
+            with self.assertRaises(usl.LampError, msg=text):
+                usl.parse_light(text)
 
     def test_rejects(self):
-        for text in ["", "   ", "mauve", "green-fast", "ok now", "256", "-1",
-                     "red:sparkle", "0x100", "1.5"]:
+        for text in ["", "   ", "mauve", "ok now", "ok error", "4", "0x32",
+                     "ok 'unterminated"]:
             with self.assertRaises(usl.LampError, msg=text):
-                usl.parse_state(text)
+                usl.parse_light(text)
 
     def test_describe(self):
-        self.assertEqual(usl.describe_state(1), "ok (1, green)")
-        self.assertEqual(usl.describe_state(5), "critical (5, red-fast)")
-        self.assertEqual(usl.describe_state(0), "off (0, off)")
-        self.assertEqual(usl.describe_state(0xFF), "unknown (255, purple-blink)")
-        self.assertEqual(usl.describe_state(200), "200 (not in the table)")
+        self.assertEqual(usl.parse_light("ok").describe(),
+                         "ok: ansi green (2), solid, standard")
+        self.assertEqual(usl.parse_light("critical").describe(),
+                         "critical: ansi red (1), double, max")
+        self.assertEqual(usl.parse_light("ansi 9 blink low").describe(),
+                         "ansi bright-red (9), blink, low")
+        self.assertEqual(usl.parse_light("rgb FF8000 --pattern double").describe(),
+                         "rgb ff8000, double, standard")
+
+    def test_names_do_not_collide(self):
+        words = (list(usl.PRESETS) + list(usl.ANSI_COLORS) + list(usl.PATTERNS)
+                 + list(usl.BRIGHTNESS) + ["ansi", "rgb"])
+        clash = set(usl.PRESETS) & (set(usl.ANSI_COLORS) | set(usl.ANSI_ALIASES))
+        self.assertEqual(clash, {"off"})  # and it means the same thing
+        self.assertEqual(report("off"), report("ansi off"))
+        others = [w for w in words if w != "off"]
+        self.assertEqual(len(set(others)), len(others))
+        for word in list(usl.PATTERNS) + list(usl.BRIGHTNESS) + ["ansi", "rgb"]:
+            self.assertNotIn(word, usl.PRESETS)
+            self.assertNotIn(word, usl.ANSI_COLORS)
 
 
 class FirmwareAgreementTest(unittest.TestCase):
-    """The table here and the one in the firmware must not drift apart."""
+    """The constants here and those in the firmware must not drift apart."""
 
     def read(self, name):
         path = os.path.join(REPO, "firmware", "src", name)
@@ -183,29 +300,49 @@ class FirmwareAgreementTest(unittest.TestCase):
             )
         }
 
-    def test_pattern_table(self):
-        text = self.read("config.h")
-        rows = re.findall(
-            r"^\s*PATTERN\((0x[0-9A-Fa-f]+|\d+),\s*(\w+),\s*(\w+),\s*(\w+)\)",
-            text, re.M,
+    def test_reports(self):
+        protocol = self.defines("protocol.h")
+        for key in ["PROTOCOL_VERSION", "REPORT_ID_ANSI", "REPORT_ID_RGB",
+                    "REPORT_ID_FEATURE", "ANSI_REPORT_SIZE", "RGB_REPORT_SIZE",
+                    "FEATURE_REPORT_SIZE", "CTRL_PATTERN_SHIFT",
+                    "CTRL_BRIGHTNESS_SHIFT", "FEAT_ID", "FEAT_PROTOCOL",
+                    "FEAT_FLAGS", "FEAT_IGNORED", "FEAT_MODE", "FEAT_LAST",
+                    "FEAT_R", "FEAT_G", "FEAT_B", "FEAT_LIMIT",
+                    "FEAT_TIMEOUT_L", "FEAT_TIMEOUT_H", "FEAT_COMMAND_A",
+                    "FEAT_COMMAND_B"]:
+            self.assertEqual(protocol[key], getattr(usl, key), key)
+        self.assertEqual(protocol["LAMP_FLAG_STALE"], usl.FLAG_STALE)
+        self.assertEqual(protocol["LAMP_FLAG_BOOT"], usl.FLAG_BOOT)
+        self.assertEqual(protocol["LAMP_FLAG_IGNORED"], usl.FLAG_IGNORED)
+        self.assertEqual(
+            (protocol["BOOTLOADER_MAGIC_A"], protocol["BOOTLOADER_MAGIC_B"]),
+            usl.BOOTLOADER_MAGIC,
         )
-        firmware = [
-            (int(number, 0), name, color.lower(), mode.lower())
-            for number, name, color, mode in rows
-        ]
-        self.assertGreaterEqual(len(firmware), 7)
-        self.assertEqual(firmware, [row[:4] for row in usl.PATTERNS])
-        # every colour and mode a row uses is defined
-        for _, _, color, mode in firmware:
-            self.assertRegex(text, r"#define\s+COLOR_%s\b" % color.upper())
-            self.assertRegex(text, r"#define\s+MODE_%s\b" % mode.upper())
-        modes = re.findall(r"^#define\s+MODE_(\w+)\s+\d+", text, re.M)
-        self.assertEqual(tuple(m.lower() for m in modes), usl.MODES)
-        # the two patterns the lamp shows by itself
-        self.assertRegex(text, r"#define\s+STATE_BOOT\s+PATTERN_boot\b")
-        self.assertRegex(text, r"#define\s+STATE_UNKNOWN\s+PATTERN_unknown\b")
-        self.assertEqual(usl.parse_state("boot"), usl.PATTERN_BOOT)
-        self.assertEqual(usl.parse_state("unknown"), usl.PATTERN_UNKNOWN)
+
+    def test_patterns_and_brightness(self):
+        protocol = self.defines("protocol.h")
+        for value, name in enumerate(usl.PATTERNS):
+            self.assertEqual(protocol["PATTERN_" + name.upper()], value, name)
+        for value, name in enumerate(usl.BRIGHTNESS):
+            self.assertEqual(protocol["BRIGHTNESS_" + name.upper()], value, name)
+        # the shares in config.h are (n + 1) / 256, in field order
+        shares = re.search(r"#define\s+BRIGHTNESS_SHARES\s+\{([^}]*)\}",
+                           self.read("config.h")).group(1)
+        percent = [round((int(n) + 1) * 100 / 256) for n in shares.split(",")]
+        self.assertEqual(tuple(percent), usl.BRIGHTNESS_PERCENT)
+
+    def test_ansi_colour_names(self):
+        rows = re.findall(r"^\s*COLOR\(\s*(\d+),\s*(\w+),", self.read("config.h"), re.M)
+        self.assertEqual(len(rows), 16)
+        for index, (number, name) in enumerate(rows):
+            self.assertEqual(int(number), index)
+            self.assertEqual(name.replace("_", "-"), usl.ANSI_COLORS[index])
+
+    def test_presets_use_what_the_firmware_has(self):
+        for name, (color, pattern, brightness, _) in usl.PRESETS.items():
+            self.assertIn(color, usl.ANSI_COLORS, name)
+            self.assertIn(pattern, usl.PATTERNS, name)
+            self.assertIn(brightness, usl.BRIGHTNESS, name)
 
     def test_usb_identity(self):
         config = self.defines("config.h")
@@ -216,37 +353,28 @@ class FirmwareAgreementTest(unittest.TestCase):
         ).group(1)
         self.assertEqual(name, usl.PRODUCT_NAME)
 
-    def test_reports(self):
-        protocol = self.defines("protocol.h")
-        for key in ["PROTOCOL_VERSION", "OUTPUT_REPORT_SIZE",
-                    "FEATURE_REPORT_SIZE", "FEAT_STATE", "FEAT_SHOWN",
-                    "FEAT_FLAGS", "FEAT_BRIGHTNESS", "FEAT_TIMEOUT_L",
-                    "FEAT_TIMEOUT_H", "FEAT_PROTOCOL", "FEAT_COMMAND"]:
-            self.assertEqual(protocol[key], getattr(usl, key), key)
-        self.assertEqual(protocol["LAMP_FLAG_STALE"], usl.FLAG_STALE)
-        self.assertEqual(protocol["LAMP_FLAG_BOOT"], usl.FLAG_BOOT)
-        self.assertEqual(protocol["LAMP_FLAG_UNDEFINED"], usl.FLAG_UNDEFINED)
-        self.assertEqual(
-            (protocol["BOOTLOADER_MAGIC_6"], protocol["BOOTLOADER_MAGIC_7"]),
-            usl.BOOTLOADER_MAGIC,
-        )
-
 
 class HidrawTest(unittest.TestCase):
     def test_ioctl_numbers(self):
         # values of HIDIOCSFEATURE(9) / HIDIOCGFEATURE(9) from <linux/hidraw.h>
         self.assertEqual(usl.HIDIOCSFEATURE(9), 0xC0094806)
         self.assertEqual(usl.HIDIOCGFEATURE(9), 0xC0094807)
+        self.assertEqual(usl.HIDIOCGFEATURE(usl.FEATURE_REPORT_SIZE), 0xC00E4807)
 
-    def test_write_has_report_id_prefix(self):
+    def test_write_starts_with_the_report_id(self):
         with tempfile.TemporaryDirectory() as tmp:
             node = os.path.join(tmp, "hidraw0")
             open(node, "wb").close()
             transport = usl.HidrawTransport(node)
-            usl.Lamp(transport).write_state(0x14)
+            usl.Lamp(transport).write(usl.parse_light("ok"))
             transport.close()
             with open(node, "rb") as handle:
-                self.assertEqual(handle.read(), b"\x00\x14")
+                self.assertEqual(handle.read(), bytes([0x01, 0x02]))
+            transport = usl.HidrawTransport(node)
+            usl.Lamp(transport).write(usl.parse_light("rgb FF8000 -b max"))
+            transport.close()
+            with open(node, "rb") as handle:
+                self.assertEqual(handle.read(), bytes([0x02, 0x30, 0xFF, 0x80, 0x00]))
 
     def test_open_errors_are_readable(self):
         with self.assertRaises(usl.LampError) as caught:
@@ -297,73 +425,115 @@ class LampTest(unittest.TestCase):
         self.device = FakeLampDevice()
         self.lamp = usl.Lamp(self.device)
 
-    def test_status(self):
+    def status_text(self):
+        return "\n".join(self.lamp.status().lines())
+
+    def test_status_after_power_up(self):
         status = self.lamp.status()
         self.assertTrue(status.waiting)
         self.assertFalse(status.stale)
-        self.assertEqual(status.brightness, 32)
-        self.assertEqual(status.timeout, 60)
-        text = "\n".join(status.lines())
-        self.assertIn("showing:    boot (254, white-breathe): waiting", text)
-        self.lamp.write_state(5)
-        status = self.lamp.status()
-        self.assertEqual((status.state, status.shown, status.flags), (5, 5, 0))
-        text = "\n".join(status.lines())
-        self.assertIn("showing:    critical (5, red-fast)\n", text)
-        self.assertIn("last write: critical (5, red-fast)", text)
-        self.assertIn("60 s", text)
+        self.assertIsNone(status.written)
+        self.assertEqual((status.limit, status.timeout), (128, 60))
+        text = self.status_text()
+        self.assertIn('showing:          the lamp\'s own "boot" display', text)
+        self.assertIn("last write:       nothing yet", text)
+        self.assertIn("brightness limit: 128 of 255", text)
+        self.assertIn("timeout:          60 s", text)
+        self.assertIn("protocol:         3", text)
+        self.assertNotIn("ignored", text)
         self.assertNotIn("note:", text)
 
-    def test_status_says_unknown(self):
-        self.lamp.write_state(1)
-        self.device.flags = usl.FLAG_STALE
-        text = "\n".join(self.lamp.status().lines())
-        self.assertIn("showing:    unknown (255, purple-blink): no update", text)
-        self.assertIn("last write: ok (1, green)", text)
-
-    def test_status_names_a_write_the_lamp_did_not_understand(self):
-        self.lamp.write_state(200)
+    def test_status_after_an_ansi_write(self):
+        self.lamp.write(usl.parse_light("critical"))
         status = self.lamp.status()
-        self.assertTrue(status.undefined)
-        text = "\n".join(status.lines())
-        self.assertIn("showing:    unknown (255, purple-blink): the last write "
-                      "is not a pattern", text)
-        self.assertIn("last write: 200 (not in the table)", text)
+        self.assertEqual(status.written, usl.parse_light("critical"))
+        text = self.status_text()
+        self.assertIn("showing:          what was last written", text)
+        self.assertIn("last write:       critical: ansi red (1), double, max "
+                      "-> LED colour ff0000", text)
 
-    def test_status_warns_about_old_firmware(self):
-        self.device.protocol = 1
-        text = "\n".join(self.lamp.status().lines())
-        self.assertIn("protocol:   1", text)
-        self.assertIn("note:       this tool speaks protocol 2", text)
+    def test_status_after_an_rgb_write(self):
+        self.lamp.write(usl.parse_light("rgb FF8000 --pattern double"))
+        status = self.lamp.status()
+        self.assertEqual(status.written.rgb, (255, 128, 0))
+        self.assertIn("last write:       rgb ff8000, double, standard\n",
+                      self.status_text())
+
+    def test_status_says_unknown(self):
+        self.lamp.write(usl.parse_light("ok"))
+        self.device.flags = usl.FLAG_STALE
+        text = self.status_text()
+        self.assertIn('showing:          the lamp\'s own "unknown" display: '
+                      "no report for 60 s", text)
+        # what the host last said is still there to read
+        self.assertIn("last write:       ok: ansi green (2), solid, standard", text)
+
+    def test_unknown_display_and_a_host_that_writes_the_same_look(self):
+        # purple blinking written by the host is not "unknown": the flags say so
+        self.lamp.write(usl.parse_light("ansi magenta blink"))
+        status = self.lamp.status()
+        self.assertFalse(status.stale)
+        self.assertIn("what was last written", self.status_text())
+
+    def test_status_reports_ignored_writes(self):
+        self.lamp.write(usl.parse_light("ok"))
+        self.device.write_output(bytes([0x09, 0x00]))       # unknown Report ID
+        self.device.write_output(bytes([0x02, 0x30, 0xFF]))  # too short
+        status = self.lamp.status()
+        self.assertEqual(status.ignored, 2)
+        self.assertTrue(status.last_ignored)
+        text = self.status_text()
+        self.assertIn("ignored reports:  2 (the most recent report was one of them)", text)
+        self.assertIn("last write:       ok:", text)  # unchanged
+        self.lamp.write(usl.parse_light("ok"))
+        text = self.status_text()
+        self.assertIn("ignored reports:  2\n", text)
+        self.device.ignored = 255
+        self.assertIn("ignored reports:  255 or more", self.status_text())
+
+    def test_status_warns_about_another_protocol(self):
+        self.device.protocol = 4
+        text = self.status_text()
+        self.assertIn("protocol:         4", text)
+        self.assertIn("note:             this tool speaks protocol 3", text)
+
+    def test_status_with_older_firmware(self):
+        # a lamp without Report IDs answers with something else entirely
+        self.device.get_feature = lambda report_id, length: bytes(9)
+        with self.assertRaises(usl.LampError) as caught:
+            self.lamp.status()
+        self.assertIn("older", str(caught.exception))
+        self.device.get_feature = lambda report_id, length: b"\x03\x03"
+        with self.assertRaises(usl.LampError):
+            self.lamp.status()
 
     def test_configure_keeps_the_other_setting(self):
-        self.lamp.configure(brightness=100)
-        self.assertEqual((self.device.brightness, self.device.timeout), (100, 60))
+        self.lamp.configure(limit=40)
+        self.assertEqual((self.device.limit, self.device.timeout), (40, 60))
         self.lamp.configure(timeout=300)
-        self.assertEqual((self.device.brightness, self.device.timeout), (100, 300))
+        self.assertEqual((self.device.limit, self.device.timeout), (40, 300))
         self.lamp.configure(timeout=0)
         self.assertEqual(self.device.timeout, 0)
-        self.assertIn("off", "\n".join(self.lamp.status().lines()))
+        self.assertIn("timeout:          off", self.status_text())
+        self.lamp.configure(limit=0, timeout=65535)
+        self.assertEqual((self.device.limit, self.device.timeout), (0, 65535))
+        self.lamp.configure(limit=255)
+        self.assertEqual(self.device.limit, 255)
         self.assertFalse(self.device.bootloader)
 
     def test_configure_range(self):
-        for kwargs in [{"brightness": 256}, {"brightness": -1},
+        for kwargs in [{"limit": 256}, {"limit": -1},
                        {"timeout": 65536}, {"timeout": -1}]:
             with self.assertRaises(usl.LampError):
                 self.lamp.configure(**kwargs)
-        self.assertEqual((self.device.brightness, self.device.timeout), (32, 60))
+        self.assertEqual((self.device.limit, self.device.timeout), (128, 60))
 
     def test_bootloader(self):
-        self.lamp.configure(brightness=7)
+        self.lamp.configure(limit=7)
         self.assertFalse(self.device.bootloader)
         self.lamp.enter_bootloader()
         self.assertTrue(self.device.bootloader)
-        self.assertEqual(self.device.brightness, 7)
-
-    def test_short_report(self):
-        self.device.get_feature = lambda length: b"\x00\x00"
-        with self.assertRaises(usl.LampError):
-            self.lamp.status()
+        self.assertEqual(self.device.limit, 7)
 
 
 class RunnerTest(unittest.TestCase):
@@ -392,21 +562,28 @@ class RunnerTest(unittest.TestCase):
         kwargs.setdefault("sleep", lambda seconds: None)
         return usl.Runner(self.script(body), **kwargs)
 
+    def written(self):
+        return [data.hex() for data in self.device.writes]
+
     def test_writes_what_the_check_prints(self):
         runner = self.runner("echo critical")
-        state, _, err = quiet(runner.step)
-        self.assertEqual(state, 5)
-        self.assertEqual(self.device.writes, [5])
-        self.assertIn("critical (5, red-fast)", err)
+        light, _, err = quiet(runner.step)
+        self.assertEqual(light, usl.parse_light("critical"))
+        self.assertEqual(self.written(), ["01b1"])
+        self.assertIn("critical: ansi red (1), double, max", err)
 
-    def test_check_may_print_a_number_or_a_look(self):
-        for body, expected in [("echo 4", 4), ("echo 0x07", 7),
-                               ("echo red-fast", 5), ("echo yellow", 3),
-                               ("echo 200", 200)]:
+    def test_check_may_use_everything_set_understands(self):
+        for body, expected in [
+            ("echo ok", "0102"),
+            ("echo error blink", "0141"),
+            ("echo ansi 2 --pattern breathe --brightness high", "01e2"),
+            ("echo ansi bright-yellow", "010b"),
+            ("echo rgb FF8000 --pattern double", "0280ff8000"),
+            ("echo rgb 255,128,0 breathe max", "02f0ff8000"),
+        ]:
             self.device.writes.clear()
-            state, _, _ = quiet(self.runner(body).step)
-            self.assertEqual(state, expected, body)
-            self.assertEqual(self.device.writes, [expected], body)
+            quiet(self.runner(body).step)
+            self.assertEqual(self.written(), [expected], body)
 
     def test_rewrites_every_round(self):
         # the repeated write is the heartbeat that keeps the lamp from
@@ -414,35 +591,43 @@ class RunnerTest(unittest.TestCase):
         runner = self.runner("echo ok")
         for _ in range(5):
             quiet(runner.step)
-        self.assertEqual(self.device.writes, [1, 1, 1, 1, 1])
+        self.assertEqual(self.written(), ["0102"] * 5)
         self.assertEqual(self.opens, 1)
+
+    def test_reports_a_change_once(self):
+        runner = self.runner("echo ok")
+        _, _, first = quiet(runner.step)
+        _, _, second = quiet(runner.step)
+        self.assertIn("showing ok", first)
+        self.assertEqual(second, "")
 
     def test_only_first_line_counts(self):
         runner = self.runner("echo warning; echo 'details for the log'")
         quiet(runner.step)
-        self.assertEqual(self.device.writes, [0x03])
+        self.assertEqual(self.written(), ["0103"])
 
     def test_failed_check_writes_nothing(self):
         for body in ["exit 1", "echo ok; exit 3", "echo", "echo mauve",
-                     "echo 256", "echo oops >&2; exit 2"]:
+                     "echo ansi 16", "echo rgb FF80", "echo ok --pattern 9",
+                     "echo oops >&2; exit 2"]:
             self.device.writes.clear()
             runner = self.runner(body)
-            state, _, err = quiet(runner.step)
-            self.assertIsNone(state, body)
+            light, _, err = quiet(runner.step)
+            self.assertIsNone(light, body)
             self.assertEqual(self.device.writes, [], body)
             self.assertTrue(err, body)
 
     def test_missing_check_command(self):
         runner = usl.Runner(["/nonexistent/check"], opener=self.opener,
                             sleep=lambda seconds: None)
-        state, _, err = quiet(runner.step)
-        self.assertIsNone(state)
+        light, _, err = quiet(runner.step)
+        self.assertIsNone(light)
         self.assertIn("failed to start", err)
 
     def test_hung_check_times_out(self):
         runner = self.runner("sleep 30; echo ok", check_timeout=0.3)
-        state, _, err = quiet(runner.step)
-        self.assertIsNone(state)
+        light, _, err = quiet(runner.step)
+        self.assertIsNone(light)
         self.assertIn("timed out", err)
         self.assertEqual(self.device.writes, [])
 
@@ -454,25 +639,25 @@ class RunnerTest(unittest.TestCase):
         self.assertIn("keep trying", err1)
         self.assertEqual(err2, "")  # said once, not every round
         self.present = True
-        state, _, err3 = quiet(runner.step)
-        self.assertEqual(state, 1)
+        light, _, err3 = quiet(runner.step)
+        self.assertEqual(light, usl.parse_light("ok"))
         self.assertIn("lamp found", err3)
 
     def test_reconnects_after_unplug(self):
-        runner = self.runner("echo ok", brightness=50, timeout=120)
+        runner = self.runner("echo ok", limit=50, timeout=120)
         quiet(runner.step)
-        self.assertEqual((self.device.brightness, self.device.timeout), (50, 120))
+        self.assertEqual((self.device.limit, self.device.timeout), (50, 120))
         self.device.unplugged = True
-        state, _, err = quiet(runner.step)
-        self.assertIsNone(state)
+        light, _, err = quiet(runner.step)
+        self.assertIsNone(light)
         self.assertIn("lost the lamp", err)
         self.assertTrue(self.device.closed)
         # plugged back in: power-up defaults, which must be applied again
         self.device.unplugged = False
-        self.device.brightness, self.device.timeout = 32, 60
-        state, _, _ = quiet(runner.step)
-        self.assertEqual(state, 1)
-        self.assertEqual((self.device.brightness, self.device.timeout), (50, 120))
+        self.device.limit, self.device.timeout = 128, 60
+        light, _, _ = quiet(runner.step)
+        self.assertEqual(light, usl.parse_light("ok"))
+        self.assertEqual((self.device.limit, self.device.timeout), (50, 120))
         self.assertEqual(self.opens, 2)
 
     def test_loop_stops_and_leaves_exit_state(self):
@@ -485,16 +670,16 @@ class RunnerTest(unittest.TestCase):
                 runner.stop()
 
         runner.sleep = sleep
-        quiet(runner.loop, usl.parse_state("off"))
+        quiet(runner.loop, usl.parse_light("off"))
         # 20 s between checks, in 1 s steps so that a signal is noticed
-        self.assertEqual(self.device.writes, [1, 1, 1, 0])
+        self.assertEqual(self.written(), ["0102", "0102", "0102", "0100"])
         self.assertTrue(all(seconds <= 1.0 for seconds in sleeps))
 
     def test_loop_without_exit_state_leaves_the_last_one(self):
         runner = self.runner("echo error")
         runner.sleep = lambda seconds: runner.stop()
         quiet(runner.loop)
-        self.assertEqual(self.device.writes, [4])
+        self.assertEqual(self.written(), ["0101"])
 
 
 class CommandLineTest(unittest.TestCase):
@@ -506,56 +691,73 @@ class CommandLineTest(unittest.TestCase):
 
     def written(self):
         with open(self.node, "rb") as handle:
-            return handle.read()
+            return handle.read().hex()
 
-    def test_set(self):
-        code, _, err = quiet(usl.main, ["-d", self.node, "set", "error"])
-        self.assertEqual(code, 0)
-        self.assertEqual(err, "")
-        self.assertEqual(self.written(), b"\x00\x04")
+    def run_set(self, *words):
+        # each run opens the stand-in file afresh and writes at its start,
+        # so start from an empty file
+        open(self.node, "wb").close()
+        return quiet(usl.main, ["-d", self.node, "set"] + list(words))
 
-    def test_set_by_number_and_by_look(self):
-        for words, expected in [(["4"], 4), (["0x05"], 5), (["red"], 4),
-                                (["red", "fast"], 5), (["red-fast"], 5),
-                                (["blue:breathe"], 7)]:
-            code, _, _ = quiet(usl.main, ["-d", self.node, "set"] + words)
+    def test_the_documented_commands(self):
+        code, _, err = self.run_set("ok")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.written(), "0102")
+        self.run_set("ansi", "2", "--pattern", "breathe", "--brightness", "high")
+        self.assertEqual(self.written(), "01e2")
+        self.run_set("rgb", "FF8000", "--pattern", "double")
+        self.assertEqual(self.written(), "0280ff8000")
+
+    def test_set_variants(self):
+        for words, expected in [
+            (["error"], "0101"),
+            (["error", "blink"], "0141"),
+            (["critical"], "01b1"),
+            (["ansi", "bright-red", "-b", "low"], "0119"),
+            (["green"], "0102"),
+            (["rgb", "255,128,0", "-b", "max"], "0230ff8000"),
+            (["rgb", "255", "128", "0"], "0200ff8000"),
+            (["-p", "breathe", "ok"], "01c2"),
+        ]:
+            code, _, _ = self.run_set(*words)
             self.assertEqual(code, 0, words)
-            self.assertEqual(self.written(), bytes([0, expected]), words)
-
-    def test_set_number_without_a_row_warns_but_writes(self):
-        code, _, err = quiet(usl.main, ["-d", self.node, "set", "200"])
-        self.assertEqual(code, 0)
-        self.assertIn("200 is not in this tool's table", err)
-        self.assertEqual(self.written(), bytes([0, 200]))
-
-    def test_patterns(self):
-        code, out, _ = quiet(usl.main, ["patterns"])
-        self.assertEqual(code, 0)
-        lines = out.strip().splitlines()
-        self.assertEqual(len(lines), len(usl.PATTERNS))
-        self.assertRegex(lines[1], r"^\s*1\s+0x01\s+ok\s+green\s")
-        self.assertRegex(lines[-1], r"^\s*255\s+0xFF\s+unknown\s+purple-blink\s")
+            self.assertEqual(self.written(), expected, words)
 
     def test_off(self):
-        # (each run opens the stand-in file afresh and writes at its start)
-        quiet(usl.main, ["-d", self.node, "set", "busy"])
-        self.assertEqual(self.written(), b"\x00\x07")
+        self.run_set("busy")
+        self.assertEqual(self.written(), "01c4")
         quiet(usl.main, ["-d", self.node, "off"])
-        self.assertEqual(self.written(), b"\x00\x00")
+        self.assertEqual(self.written(), "0100")
+
+    def test_presets_and_colors(self):
+        code, out, _ = quiet(usl.main, ["presets"])
+        self.assertEqual(code, 0)
+        lines = out.strip().splitlines()
+        self.assertEqual(len(lines), len(usl.PRESETS))
+        self.assertRegex(lines[1], r"^ok\s+ansi green\s+solid\s+standard\s+report 01 02\s")
+        self.assertRegex(out, r"(?m)^critical\s+ansi red\s+double\s+max\s+report 01 b1\s")
+        code, out, _ = quiet(usl.main, ["colors"])
+        self.assertEqual(code, 0)
+        lines = out.splitlines()
+        self.assertEqual(len(lines), 16)
+        self.assertEqual(lines[2].split(), ["2", "green"])
+        self.assertEqual(lines[15].split(), ["15", "bright-white"])
 
     def test_device_from_environment(self):
         os.environ["USB_STATUS_LAMP_DEVICE"] = self.node
         self.addCleanup(os.environ.pop, "USB_STATUS_LAMP_DEVICE")
         code, _, _ = quiet(usl.main, ["set", "ok"])
         self.assertEqual(code, 0)
-        self.assertEqual(self.written(), b"\x00\x01")
+        self.assertEqual(self.written(), "0102")
 
-    def test_bad_colour_is_an_error_not_a_traceback(self):
-        code, _, err = quiet(usl.main, ["-d", self.node, "set", "mauve"])
-        self.assertEqual(code, 1)
-        self.assertIn("mauve", err)
-        self.assertNotIn("Traceback", err)
-        self.assertEqual(self.written(), b"")
+    def test_mistakes_are_errors_not_tracebacks(self):
+        for words in [["mauve"], ["ansi", "16"], ["rgb", "FF80"],
+                      ["ok", "--pattern", "sparkle"], ["ok", "error"]]:
+            code, _, err = self.run_set(*words)
+            self.assertEqual(code, 1, words)
+            self.assertTrue(err, words)
+            self.assertNotIn("Traceback", err)
+            self.assertEqual(self.written(), "", words)  # nothing was sent
 
     def test_missing_device(self):
         code, _, err = quiet(usl.main, ["-d", "/nonexistent/hidraw9", "set", "ok"])
@@ -564,13 +766,16 @@ class CommandLineTest(unittest.TestCase):
 
     def test_feature_on_a_plain_file_is_a_clean_error(self):
         # a regular file has no HID ioctls: must not crash
-        code, _, err = quiet(usl.main, ["-d", self.node, "status"])
-        self.assertEqual(code, 1)
-        self.assertIn("device error", err)
+        for command in [["status"], ["limit", "40"], ["timeout", "30"],
+                        ["bootloader"]]:
+            code, _, err = quiet(usl.main, ["-d", self.node] + command)
+            self.assertEqual(code, 1, command)
+            self.assertIn("device error", err)
 
     def test_run_argument_checks(self):
         for extra in [["--check", ""], ["--check", "true", "--interval", "0"],
-                      ["--check", "true", "--brightness", "300"],
+                      ["--check", "true", "--limit", "300"],
+                      ["--check", "true", "--timeout", "70000"],
                       ["--check", "true", "--exit-state", "mauve"]]:
             code, _, err = quiet(usl.main, ["run"] + extra)
             self.assertEqual(code, 1, extra)
@@ -591,20 +796,21 @@ class ExampleCheckTest(unittest.TestCase):
             old = os.environ["PATH"]
             os.environ["PATH"] = tmp + os.pathsep + old
             try:
-                state, _, err = quiet(usl.run_check, [self.SCRIPT], 10)
+                light, _, err = quiet(usl.run_check, [self.SCRIPT], 10)
             finally:
                 os.environ["PATH"] = old
-            return state
+            return light
 
     def test_mapping(self):
         if not os.path.exists(self.SCRIPT):
             self.skipTest("example script not found")
-        self.assertEqual(self.run_with("echo running"), usl.parse_state("ok"))
-        self.assertEqual(self.run_with("echo degraded; exit 1"), usl.parse_state("error"))
-        self.assertEqual(self.run_with("echo starting; exit 1"), usl.parse_state("busy"))
-        self.assertEqual(self.run_with("echo initializing; exit 1"), usl.parse_state("busy"))
-        self.assertEqual(self.run_with("echo maintenance; exit 1"), usl.parse_state("maintenance"))
-        self.assertEqual(self.run_with("echo stopping; exit 1"), usl.parse_state("attention"))
+        preset = usl.preset_light
+        self.assertEqual(self.run_with("echo running"), preset("ok"))
+        self.assertEqual(self.run_with("echo degraded; exit 1"), preset("error"))
+        self.assertEqual(self.run_with("echo starting; exit 1"), preset("busy"))
+        self.assertEqual(self.run_with("echo initializing; exit 1"), preset("busy"))
+        self.assertEqual(self.run_with("echo maintenance; exit 1"), preset("maintenance"))
+        self.assertEqual(self.run_with("echo stopping; exit 1"), preset("attention"))
         # systemd not answering: write nothing, let the lamp time out
         self.assertIsNone(self.run_with("echo offline; exit 1"))
         self.assertIsNone(self.run_with("exit 1"))

@@ -1,7 +1,7 @@
 /*
  * Host-side checks of the USB descriptors (src/usb_desc.h): the lengths
  * that have to agree with each other, and what the HID report descriptor
- * actually declares.
+ * actually declares for each Report ID.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -22,12 +22,13 @@ static int checks;
         }                                                                \
     } while (0)
 
+/* Bits declared per Report ID (index 0 = main items without an ID). */
 struct report_sizes {
-    unsigned input_bits;
-    unsigned output_bits;
-    unsigned feature_bits;
+    unsigned input_bits[256];
+    unsigned output_bits[256];
+    unsigned feature_bits[256];
     unsigned usage_page;
-    int report_ids;
+    int ids_seen;
     int depth;
     int ok;
 };
@@ -35,9 +36,10 @@ struct report_sizes {
 /* Minimal HID short-item parser: enough for a flat descriptor. */
 static struct report_sizes parse_report_desc(const uint8_t *d, unsigned len)
 {
-    struct report_sizes r = { 0 };
+    static struct report_sizes r;
     unsigned size = 0;
     unsigned count = 0;
+    unsigned id = 0;
     unsigned i = 0;
 
     r.ok = 1;
@@ -62,10 +64,17 @@ static struct report_sizes parse_report_desc(const uint8_t *d, unsigned len)
         case 0x04: r.usage_page = value; break;      /* Usage Page   */
         case 0x74: size = value; break;              /* Report Size  */
         case 0x94: count = value; break;             /* Report Count */
-        case 0x84: r.report_ids++; break;            /* Report ID    */
-        case 0x80: r.input_bits += size * count; break;
-        case 0x90: r.output_bits += size * count; break;
-        case 0xB0: r.feature_bits += size * count; break;
+        case 0x84:                                   /* Report ID    */
+            id = value;
+            r.ids_seen++;
+            if (id == 0 || id > 255) {
+                r.ok = 0; /* 0 is not a valid Report ID */
+                id = 0;
+            }
+            break;
+        case 0x80: r.input_bits[id] += size * count; break;
+        case 0x90: r.output_bits[id] += size * count; break;
+        case 0xB0: r.feature_bits[id] += size * count; break;
         case 0xA0: r.depth++; break;                 /* Collection   */
         case 0xC0: r.depth--; break;                 /* End Coll.    */
         default: break;
@@ -100,7 +109,7 @@ int main(void)
             endpoints++;
             CHECK(config_desc[offset + 2] == 0x81);       /* EP1 IN     */
             CHECK((config_desc[offset + 3] & 0x03) == 3); /* interrupt  */
-            CHECK(config_desc[offset + 4] == EP0_SIZE);
+            CHECK(config_desc[offset + 4] == EP1_SIZE);
         } else if (type == 0x04) {
             interfaces++;
             CHECK(config_desc[offset + 4] == 1);    /* bNumEndpoints */
@@ -121,18 +130,45 @@ int main(void)
     CHECK((config_desc[hid_at + 7] | (config_desc[hid_at + 8] << 8)) ==
           sizeof(hid_report_desc));
 
-    /* report descriptor */
+    /* report descriptor: three numbered reports, nothing else */
     struct report_sizes r =
         parse_report_desc(hid_report_desc, sizeof(hid_report_desc));
     CHECK(r.ok);
     CHECK(r.depth == 0);
     CHECK(r.usage_page == 0xFF00);                  /* vendor defined */
-    CHECK(r.report_ids == 0);
-    CHECK(r.input_bits == 0);
-    CHECK(r.output_bits == 8 * OUTPUT_REPORT_SIZE);
-    CHECK(r.feature_bits == 8 * FEATURE_REPORT_SIZE);
-    /* both reports must fit in one endpoint 0 packet (usb.c relies on it) */
-    CHECK(OUTPUT_REPORT_SIZE <= EP0_SIZE && FEATURE_REPORT_SIZE <= EP0_SIZE);
+    CHECK(r.ids_seen == 3);
+    for (unsigned id = 0; id < 256; id++) {
+        unsigned output = 0;
+        unsigned feature = 0;
+
+        /* the descriptor counts the bytes after the Report ID */
+        if (id == REPORT_ID_ANSI) {
+            output = 8 * (ANSI_REPORT_SIZE - 1);
+        } else if (id == REPORT_ID_RGB) {
+            output = 8 * (RGB_REPORT_SIZE - 1);
+        } else if (id == REPORT_ID_FEATURE) {
+            feature = 8 * (FEATURE_REPORT_SIZE - 1);
+        }
+        CHECK(r.input_bits[id] == 0);
+        CHECK(r.output_bits[id] == output);
+        CHECK(r.feature_bits[id] == feature);
+    }
+    /* what the protocol document promises */
+    CHECK(REPORT_ID_ANSI == 1 && ANSI_REPORT_SIZE == 2);
+    CHECK(REPORT_ID_RGB == 2 && RGB_REPORT_SIZE == 5);
+    CHECK(REPORT_ID_FEATURE == 3 && FEATURE_REPORT_SIZE == 14);
+    /* every report fits in one endpoint 0 packet (usb.c relies on it), and
+     * the packet size is one USB allows for a full-speed device */
+    CHECK(ANSI_REPORT_SIZE <= EP0_SIZE && RGB_REPORT_SIZE <= EP0_SIZE &&
+          FEATURE_REPORT_SIZE <= EP0_SIZE);
+    CHECK(EP0_SIZE == 8 || EP0_SIZE == 16 || EP0_SIZE == 32 || EP0_SIZE == 64);
+    /* the Feature report's fields are inside it and do not overlap */
+    CHECK(FEAT_ID == 0 && FEAT_PROTOCOL == 1 && FEAT_FLAGS == 2 &&
+          FEAT_IGNORED == 3 && FEAT_MODE == 4 && FEAT_LAST == 5 &&
+          FEAT_R == 6 && FEAT_G == 7 && FEAT_B == 8 && FEAT_LIMIT == 9 &&
+          FEAT_TIMEOUT_L == 10 && FEAT_TIMEOUT_H == 11 &&
+          FEAT_COMMAND_A == 12 && FEAT_COMMAND_B == 13);
+    CHECK(FEAT_COMMAND_B == FEATURE_REPORT_SIZE - 1);
 
     /* strings: plain ASCII, short enough for a one-byte bLength */
     CHECK(sizeof(str_manufacturer) - 1 <= 126);

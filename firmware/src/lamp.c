@@ -1,135 +1,176 @@
 /*
  * lamp.c - lamp state machine
  *
- * Pure logic: which pattern the host last asked for, whether that is still
- * fresh, and which colour that means right now. No registers are touched
- * here, so the same file is compiled with gcc for the unit tests in
- * firmware/tests.
+ * Pure logic: what the host last wrote, whether that is still fresh, and
+ * which colour that means right now. No registers are touched here, so the
+ * same file is compiled with gcc for the unit tests in firmware/tests.
  *
  * SPDX-License-Identifier: MIT
  */
 #include "lamp.h"
 #include "config.h"
 
+/* The CH552 has 120 bytes of directly addressed RAM, shared with every
+ * other module's variables. SLOW puts variables that are not touched on
+ * every tick into the indirectly addressed upper half instead. */
 #ifdef __SDCC
 #define ROM __code
+#define SLOW __idata
 #else
 #define ROM
+#define SLOW
 #endif
 
-struct pattern {
-    uint8_t number;
+#define ANSI_AS_ROW(number, name, r, g, b) { r, g, b },
+static const uint8_t ROM palette[16][3] = { ANSI_PALETTE(ANSI_AS_ROW) };
+
+static const uint8_t ROM brightness_shares[4] = BRIGHTNESS_SHARES;
+
+/* What to show: the control field (pattern and brightness, low nibble 0)
+ * and a colour. */
+struct display {
+    uint8_t ctrl;
     uint8_t r;
     uint8_t g;
     uint8_t b;
-    uint8_t mode;
 };
 
-#define PATTERN_AS_ROW(number, name, color, mode) \
-    { number, COLOR_##color, MODE_##mode },
-static const struct pattern ROM patterns[] = { PATTERN_TABLE(PATTERN_AS_ROW) };
-#define PATTERN_COUNT (sizeof(patterns) / sizeof(patterns[0]))
+static SLOW struct display written; /* last accepted Output report, decoded */
+static SLOW uint8_t  written_mode;  /* its Report ID, 0 = none yet          */
+static SLOW uint8_t  written_first; /* its first byte, for the Feature report */
+static SLOW uint8_t  ignored;       /* ignored Output reports, saturating   */
+static SLOW uint16_t timeout_s;     /* 0 = never time out                   */
+static SLOW uint16_t idle_s;        /* whole seconds since the last write   */
+static SLOW struct display before;  /* see remember()                       */
+static struct display now;          /* see load_shown()                     */
+static uint8_t  flags;              /* LAMP_FLAG_*                          */
+static uint8_t  limit;              /* brightness limit                     */
+static uint8_t  idle_ticks;         /* 0..TICK_HZ-1                         */
+static uint16_t phase;              /* animation position, in ticks         */
 
-/* Only reached if STATE_UNKNOWN itself has no row (a broken config.h): the
- * lamp must still not look like "off" or "ok". */
-static const struct pattern ROM last_resort = {
-    0xFF, COLOR_PURPLE, MODE_BLINK
-};
-
-static uint8_t  host_state;  /* last Output report                         */
-static uint8_t  flags;       /* LAMP_FLAG_*                                */
-static uint8_t  brightness;
-static uint16_t timeout_s;   /* 0 = never time out                         */
-static uint8_t  idle_ticks;  /* 0..TICK_HZ-1                               */
-static uint16_t idle_s;      /* whole seconds since the last Output report */
-static uint16_t phase;       /* animation position, in ticks               */
-
-/* Row of a pattern number, or 0 if the table has none. */
-static const struct pattern ROM *find(uint8_t number)
+/* Decode a mode 1 byte into `now`. */
+static void load_ansi(uint8_t value)
 {
-    uint8_t i;
+    uint8_t color = value & ANSI_COLOR_MASK;
 
-    for (i = 0; i < PATTERN_COUNT; i++) {
-        if (patterns[i].number == number) {
-            return &patterns[i];
-        }
-    }
-    return 0;
+    now.ctrl = value & CTRL_MASK;
+    now.r = palette[color][0];
+    now.g = palette[color][1];
+    now.b = palette[color][2];
 }
 
-static void restart_clock(void)
+/* Put what the LED is showing into `now`: the lamp's own display while it
+ * has nothing trustworthy from the host, else the last write. */
+static void load_shown(void)
 {
+    if (flags & LAMP_FLAG_STALE) {
+        load_ansi((uint8_t)(STATE_UNKNOWN));
+    } else if (flags & LAMP_FLAG_BOOT) {
+        load_ansi((uint8_t)(STATE_BOOT));
+    } else {
+        now.ctrl = written.ctrl;
+        now.r = written.r;
+        now.g = written.g;
+        now.b = written.b;
+    }
+}
+
+/* remember() before a change and restart_if_changed() after it: the
+ * animation starts over only when what is shown actually changes, so a
+ * host that rewrites the same value every few seconds does not make a
+ * blink or a breath stutter. */
+static void remember(void)
+{
+    load_shown();
+    before.ctrl = now.ctrl;
+    before.r = now.r;
+    before.g = now.g;
+    before.b = now.b;
+}
+
+static void restart_if_changed(void)
+{
+    load_shown();
+    if (before.ctrl != now.ctrl || before.r != now.r || before.g != now.g ||
+        before.b != now.b) {
+        phase = 0;
+    }
+}
+
+void lamp_link_reset(void)
+{
+    written.ctrl = 0;
+    written.r = 0;
+    written.g = 0;
+    written.b = 0;
+    written_mode = 0;
+    written_first = 0;
+    flags = LAMP_FLAG_BOOT;
+    ignored = 0;
     idle_ticks = 0;
     idle_s = 0;
     phase = 0;
 }
 
-void lamp_link_reset(void)
-{
-    host_state = 0;
-    flags = LAMP_FLAG_BOOT;
-    restart_clock();
-}
-
 void lamp_init(void)
 {
-    brightness = DEFAULT_BRIGHTNESS;
+    limit = DEFAULT_LIMIT;
     timeout_s = DEFAULT_TIMEOUT_S;
     lamp_link_reset();
 }
 
-uint8_t lamp_shown_state(void)
+/* An Output report was accepted and is in `written`. */
+static void accepted(uint8_t mode, uint8_t first)
 {
-    if (flags & (LAMP_FLAG_STALE | LAMP_FLAG_UNDEFINED)) {
-        return STATE_UNKNOWN;
-    }
-    if (flags & LAMP_FLAG_BOOT) {
-        return STATE_BOOT;
-    }
-    return host_state;
-}
-
-/* The row being shown. Never 0. */
-static const struct pattern ROM *shown_pattern(void)
-{
-    const struct pattern ROM *row = find(lamp_shown_state());
-
-    if (!row) {
-        row = find(STATE_UNKNOWN);
-    }
-    if (!row) {
-        row = &last_resort;
-    }
-    return row;
-}
-
-void lamp_host_write(uint8_t state)
-{
-    /* Restart the animation only when what is shown actually changes, so a
-     * host that rewrites the same pattern every few seconds does not make
-     * a blink or a breath stutter. */
-    uint8_t before = lamp_shown_state();
-
-    host_state = state;
-    /* A number without a row still proves that the host is alive, so it
-     * restarts the timeout like any other write. */
-    flags = find(state) ? 0 : LAMP_FLAG_UNDEFINED;
+    written_mode = mode;
+    written_first = first;
+    flags = 0;
     idle_ticks = 0;
     idle_s = 0;
-    if (lamp_shown_state() != before) {
-        phase = 0;
-    }
+    restart_if_changed();
 }
 
-void lamp_set_brightness(uint8_t value)
+void lamp_write_ansi(uint8_t value)
 {
-    brightness = value;
+    remember();
+    load_ansi(value);
+    written.ctrl = now.ctrl;
+    written.r = now.r;
+    written.g = now.g;
+    written.b = now.b;
+    accepted(REPORT_ID_ANSI, value);
+}
+
+void lamp_write_rgb(const uint8_t *data)
+{
+    remember();
+    written.ctrl = data[0] & CTRL_MASK; /* the reserved bits are ignored */
+    written.r = data[1];
+    written.g = data[2];
+    written.b = data[3];
+    accepted(REPORT_ID_RGB, written.ctrl);
+}
+
+void lamp_write_ignored(uint8_t count)
+{
+    if (count == 0) {
+        return;
+    }
+    ignored = (ignored > 255 - count) ? 255 : ignored + count;
+    /* Nothing else changes: not the display, and not the timeout, because
+     * a host that only sends things the lamp cannot use has not told it
+     * anything. */
+    flags |= LAMP_FLAG_IGNORED;
+}
+
+void lamp_set_limit(uint8_t value)
+{
+    limit = value;
 }
 
 void lamp_set_timeout(uint16_t seconds)
 {
-    uint8_t before = lamp_shown_state();
-
+    remember();
     timeout_s = seconds;
     /* A shorter timeout can already be over; a longer or disabled one can
      * bring a stale lamp back to what the host last said. */
@@ -138,19 +179,17 @@ void lamp_set_timeout(uint16_t seconds)
     } else {
         flags &= (uint8_t)~LAMP_FLAG_STALE;
     }
-    if (lamp_shown_state() != before) {
-        phase = 0;
-    }
+    restart_if_changed();
 }
 
-static uint16_t period_of(uint8_t mode)
+static uint16_t period_of(uint8_t pattern)
 {
-    switch (mode) {
-    case MODE_BLINK:
+    switch (pattern) {
+    case PATTERN_BLINK:
         return BLINK_PERIOD;
-    case MODE_FAST:
-        return FAST_PERIOD;
-    case MODE_BREATHE:
+    case PATTERN_DOUBLE:
+        return DOUBLE_PERIOD;
+    case PATTERN_BREATHE:
         return BREATHE_PERIOD;
     default:
         return 1;
@@ -159,7 +198,8 @@ static uint16_t period_of(uint8_t mode)
 
 void lamp_tick(void)
 {
-    if (++phase >= period_of(shown_pattern()->mode)) {
+    load_shown();
+    if (++phase >= period_of(now.ctrl >> CTRL_PATTERN_SHIFT)) {
         phase = 0;
     }
 
@@ -171,24 +211,29 @@ void lamp_tick(void)
         idle_s++;
     }
     if (timeout_s != 0 && idle_s >= timeout_s && !(flags & LAMP_FLAG_STALE)) {
-        if (lamp_shown_state() != STATE_UNKNOWN) {
-            phase = 0;
-        }
         flags |= LAMP_FLAG_STALE;
+        phase = 0;
     }
 }
 
-/* Brightness of the current animation frame, 0..255. */
-static uint8_t level_of(uint8_t mode)
+/* Level of the current animation frame, 0..255. */
+static uint8_t level_of(uint8_t pattern)
 {
     uint8_t ramp;
 
-    switch (mode) {
-    case MODE_BLINK:
+    switch (pattern) {
+    case PATTERN_BLINK:
         return (phase < BLINK_PERIOD / 2) ? 255 : 0;
-    case MODE_FAST:
-        return (phase < FAST_PERIOD / 2) ? 255 : 0;
-    case MODE_BREATHE:
+    case PATTERN_DOUBLE:
+        if (phase < DOUBLE_ON) {
+            return 255;
+        }
+        if (phase >= DOUBLE_ON + DOUBLE_GAP &&
+            phase < 2 * DOUBLE_ON + DOUBLE_GAP) {
+            return 255;
+        }
+        return 0;
+    case PATTERN_BREATHE:
         /* triangle 0..255..0 over 512 ticks, squared so that it looks even */
         ramp = (phase < 256) ? (uint8_t)phase : (uint8_t)(511 - phase);
         return (uint8_t)(((uint16_t)ramp * ramp) >> 8);
@@ -204,36 +249,69 @@ static uint8_t scale(uint8_t value, uint8_t by)
 
 void lamp_render(uint8_t *grb, uint8_t suspended)
 {
-    const struct pattern ROM *row = shown_pattern();
-    uint8_t mode = row->mode;
+    uint8_t pattern;
     uint8_t gain;
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
 
+    grb[0] = 0;
+    grb[1] = 0;
+    grb[2] = 0;
     if (suspended) {
-        grb[0] = 0;
-        grb[1] = 0;
-        grb[2] = 0;
         return;
     }
-    gain = scale(level_of(mode), brightness);
-    /* A breath never goes fully dark. The floor is applied after the
-     * brightness, because at a low brightness the bottom of the ramp would
-     * otherwise round down to nothing. */
-    if (gain == 0 && mode == MODE_BREATHE && brightness != 0) {
+    load_shown();
+    pattern = now.ctrl >> CTRL_PATTERN_SHIFT;
+
+    /* limit x the share picked by the brightness field x the animation */
+    gain = scale(limit, brightness_shares[(now.ctrl >> CTRL_BRIGHTNESS_SHIFT) & 3]);
+    if (gain == 0 && limit != 0) {
         gain = 1;
     }
-    grb[0] = scale(row->g, gain);
-    grb[1] = scale(row->r, gain);
-    grb[2] = scale(row->b, gain);
+    gain = scale(level_of(pattern), gain);
+    /* A breath never goes fully dark: the bottom of the ramp would
+     * otherwise round down to nothing and look like "off". */
+    if (gain == 0 && pattern == PATTERN_BREATHE && limit != 0) {
+        gain = 1;
+    }
+    if (gain == 0) {
+        return;
+    }
+
+    r = scale(now.r, gain);
+    g = scale(now.g, gain);
+    b = scale(now.b, gain);
+    /* A colour that is not black must not round down to dark either: keep
+     * its strongest channel just alight. */
+    if ((r | g | b) == 0 && (now.r | now.g | now.b) != 0) {
+        if (now.r >= now.g && now.r >= now.b) {
+            r = 1;
+        } else if (now.g >= now.b) {
+            g = 1;
+        } else {
+            b = 1;
+        }
+    }
+    grb[0] = g;
+    grb[1] = r;
+    grb[2] = b;
 }
 
 void lamp_get_feature(uint8_t *report)
 {
-    report[FEAT_STATE] = host_state;
-    report[FEAT_SHOWN] = lamp_shown_state();
+    report[FEAT_ID] = REPORT_ID_FEATURE;
+    report[FEAT_PROTOCOL] = PROTOCOL_VERSION;
     report[FEAT_FLAGS] = flags;
-    report[FEAT_BRIGHTNESS] = brightness;
+    report[FEAT_IGNORED] = ignored;
+    report[FEAT_MODE] = written_mode;
+    report[FEAT_LAST] = written_first;
+    report[FEAT_R] = written.r;
+    report[FEAT_G] = written.g;
+    report[FEAT_B] = written.b;
+    report[FEAT_LIMIT] = limit;
     report[FEAT_TIMEOUT_L] = (uint8_t)timeout_s;
     report[FEAT_TIMEOUT_H] = (uint8_t)(timeout_s >> 8);
-    report[FEAT_PROTOCOL] = PROTOCOL_VERSION;
-    report[FEAT_COMMAND] = 0;
+    report[FEAT_COMMAND_A] = 0;
+    report[FEAT_COMMAND_B] = 0;
 }

@@ -1,9 +1,9 @@
 # usb-status-lamp
 
 **English overview.** A status lamp the size of a nano receiver for the front USB-A port of a
-mini PC server. It shows up as a vendor-defined USB HID device (no driver), the host writes one
-byte (the number of a pattern: a colour and a way of lighting it, from a table in the firmware),
-and the lamp shows it on one RGB LED. If the host stops writing, for
+mini PC server. It shows up as a vendor-defined USB HID device (no driver). The host writes a
+colour, either one of 16 ANSI colours (2 bytes) or an RGB value (5 bytes), together with a
+pattern and a brightness, and the lamp shows it on one RGB LED. If the host stops writing, for
 example because the OS hangs, the lamp switches to a distinct "unknown" display by itself
 instead of staying green. Everything is here: board (KiCad, the plug is the board edge), firmware
 (CH552E, SDCC), Linux host side (Python CLI, udev rule, systemd unit) and a printable case
@@ -23,30 +23,41 @@ made, flashed or printed.** Documentation is in Japanese.
 ## どういうものか
 
 - **OS からはベンダー定義の USB HID (Usage Page 0xFF00)**。ドライバは要らない
-- ホストが **1 バイトの番号** を書くと、ファームの中の表でその番号に決めてある**パターン (色 + 光り方)** で光る。
+- ホストが**色・光り方・明るさ**を書くと、そのとおりに光る。色の指定は 2 通りで、HID の Report ID で分ける:
+  **ANSI 16 色** (Report `0x01`、1 バイト) と **フルカラー RGB** (Report `0x02`、4 バイト)。
   値はマイコンの RAM にあるだけで、電源を切れば消える
 - **書き込みが途絶えると「不明」表示になる** (既定 60 秒)。OS が固まったときに緑のまま残らない
 - 基板の端がそのまま USB-A プラグ。部品は 7 個 (CH552E、WS2812B-2020、USBLC6-2SC6 ほか)
 - Linux 側は Python 1 ファイル (標準ライブラリだけ) と udev ルールと systemd サービス
 
-| 番号 | 名前 | 表示 | 用途 |
-|---|---|---|---|
-| 0 | `off` | 消灯 | |
-| 1 | `ok` | 緑の点灯 | 正常 |
-| 2 | `maintenance` | 青の点灯 | メンテナンス中 |
-| 3 | `warning` | 黄の点灯 | 注意 |
-| 4 | `error` | 赤の点灯 | 異常 |
-| 5 | `critical` | 赤の速い点滅 | 重大 |
-| 6 | `attention` | 黄の点滅 | 要対応 |
-| 7 | `busy` | 青の呼吸 | 更新・バックアップ中 |
-| 8 | `standby` | 緑の呼吸 | 待機 |
-| 254 | `boot` | 白の呼吸 | 起動直後: 電源が入ってから (または USB のリセット / 復帰から) まだ一度も書かれていない。ランプが自分で出す |
-| 255 | `unknown` | **紫の点滅** | **不明**: タイムアウトの時間、ホストから書き込みが無い。ランプが自分で出す。表に無い番号を書かれたときもこれ |
+```
+Mode 1 (Report ID 0x01):  [ Pattern 2 | Brightness 2 | Color 4 ]            例: 01 32 = 常時点灯・最大・緑
+Mode 2 (Report ID 0x02):  [ Pattern 2 | Brightness 2 | 予約 4 ] [R] [G] [B]   例: 02 30 FF 80 00 = 常時点灯・最大・オレンジ
+```
+
+| 値 | Pattern (光り方) | Brightness (明るさ) |
+|---|---|---|
+| `00` | 常時点灯 | 標準 (上限の 25 %) |
+| `01` | 低速点滅 | 低 (10 %) |
+| `10` | ダブルフラッシュ | 高 (50 %) |
+| `11` | 呼吸 | 最大 (100 %) |
+
+ランプが自分で出す表示は 2 つ:
+
+| 表示 | 意味 |
+|---|---|
+| **マゼンタ (紫) の低速点滅** | **不明**: タイムアウトの時間、ホストから書き込みが無い |
+| 白の呼吸 | 起動直後: 電源が入ってから (または USB のリセット / 復帰から) まだ一度も書かれていない |
 
 USB がサスペンドしているあいだ (ホストの電源が切れている) は消灯する。
 
-表は [`firmware/src/config.h`](firmware/src/config.h) の 1 か所にあり、行を足すだけでパターンを増やせる。
-タイムアウトと明るさの既定値も同じファイル。くわしくは [docs/protocol.md](docs/protocol.md)。
+**明るさの 4 段階は「明るさの上限」に対する割合**で、上限 (既定 128/255) はホストから変えられる。
+WS2812B の全開はフロントで見るには眩しいので、既定では半分を 100 % としている。夜だけ暗くするには
+`usb-status-lamp limit 40` のように上限を下げる (4 段階が一緒に暗くなる)。
+
+レポートの形・ANSI のパレット (LED 用に調整した RGB の値)・Feature report は [docs/protocol.md](docs/protocol.md)。
+パレット・明るさの割合・タイムアウト・「不明」と「起動直後」の見た目は
+[`firmware/src/config.h`](firmware/src/config.h) の 1 か所にまとめてある。
 
 ## 大きさ
 
@@ -73,16 +84,19 @@ sudo make install                      # CLI・udev ルール・サービス用�
 sudo systemctl enable --now usb-status-lamp
 ```
 
-サービスは 20 秒ごとに判定スクリプトを動かし、その出力を色にして書く。付属の例
+サービスは 20 秒ごとに判定スクリプトを動かし、その出力のとおりに書く。付属の例
 ([`host/examples/check-systemd.sh`](host/examples/check-systemd.sh)) は `systemctl is-system-running` を見て、
-正常なら `ok` (緑)、失敗した unit があれば `error` (赤) にする。判定は自分のスクリプトに差し替えられる。手で操作するなら:
+正常なら `ok` (緑)、失敗した unit があれば `error` (赤) にする。判定は自分のスクリプトに差し替えられる。
+
+`ok` や `error` は**ホスト側のコマンドが持っているプリセット**で、ランプには色・光り方・明るさとして届く。手で操作するなら:
 
 ```sh
-usb-status-lamp set ok               # 名前で
-usb-status-lamp set 4                # 番号で (4 = error)
-usb-status-lamp patterns             # 表を見る
+usb-status-lamp set ok                                           # プリセット
+usb-status-lamp set ansi 2 --pattern breathe --brightness high   # ANSI の色番号で
+usb-status-lamp set rgb FF8000 --pattern double                  # 好きな色で
+usb-status-lamp presets                                          # プリセットの一覧
 usb-status-lamp status
-usb-status-lamp brightness 64
+usb-status-lamp limit 40                                         # 明るさの上限 (夜は下げる、など)
 usb-status-lamp timeout 120
 ```
 

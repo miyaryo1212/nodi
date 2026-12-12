@@ -3,16 +3,21 @@
 #
 # Example check for `usb-status-lamp run --check ...`.
 #
-# Contract: print one line, the name or number of a pattern, and exit 0. If
-# the script prints nothing useful or exits non-zero, nothing is written to
-# the lamp, and the lamp shows "unknown" by itself once its timeout is over.
+# Contract: print one line saying what to show, written like the arguments
+# of `usb-status-lamp set`, and exit 0. For example:
 #
-# patterns (`usb-status-lamp patterns` lists them):
-#   ok  maintenance  warning  error  critical  attention  busy  standby  off
+#     ok                              a preset (usb-status-lamp presets)
+#     error blink                     a preset with another pattern
+#     ansi 2 --pattern breathe        an ANSI colour (usb-status-lamp colors)
+#     rgb FF8000 --brightness high    any colour
 #
-# This one turns systemd's overall state into a pattern. Copy it and add
+# If the script prints nothing useful or exits non-zero, nothing is written
+# to the lamp, and the lamp shows "unknown" by itself once its timeout is
+# over.
+#
+# This one turns systemd's overall state into a preset. Copy it and add
 # your own checks (disk space, RAID, backups, ...) above the final case:
-# print the pattern and `exit 0` as soon as something is worth showing.
+# print what to show and `exit 0` as soon as something is worth showing.
 
 state=$(systemctl is-system-running 2>/dev/null)
 

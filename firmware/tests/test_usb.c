@@ -201,6 +201,7 @@ static void test_descriptors(void)
     int n;
 
     /* device: Linux first asks for 64 bytes, Windows for 8, then 18 */
+    CHECK(device_desc[7] == EP0_SIZE);
     n = GET_DESCRIPTOR(DESC_DEVICE, 0, 64, buf);
     CHECK(n == 18 && memcmp(buf, device_desc, 18) == 0);
     n = GET_DESCRIPTOR(DESC_DEVICE, 0, 8, buf);
@@ -265,12 +266,13 @@ static void test_zero_length_packet(void)
     uint8_t packet[EP0_SIZE];
     int toggle;
 
-    /* The product string is 32 bytes: four full packets. Asked with a
-     * larger wLength, a fifth, empty packet must follow. */
+    /* The product string is 32 bytes: a whole number of full packets.
+     * Asked with a larger wLength, one more, empty packet must follow. */
     CHECK(2 + 2 * strlen(USB_STR_PRODUCT) == 32);
+    CHECK(32 % EP0_SIZE == 0);
     host_setup(0x80, REQ_GET_DESCRIPTOR, (DESC_STRING << 8) | 2, 0x0409, 255);
-    for (int i = 0; i < 4; i++) {
-        CHECK(host_in(packet, &toggle) == 8);
+    for (int i = 0; i < 32 / EP0_SIZE; i++) {
+        CHECK(host_in(packet, &toggle) == EP0_SIZE);
     }
     CHECK(host_in(packet, &toggle) == 0);
     CHECK(host_in(packet, &toggle) == NAK);
@@ -278,8 +280,8 @@ static void test_zero_length_packet(void)
 
     /* Asked for exactly 32, no empty packet: the host already knows. */
     host_setup(0x80, REQ_GET_DESCRIPTOR, (DESC_STRING << 8) | 2, 0x0409, 32);
-    for (int i = 0; i < 4; i++) {
-        CHECK(host_in(packet, &toggle) == 8);
+    for (int i = 0; i < 32 / EP0_SIZE; i++) {
+        CHECK(host_in(packet, &toggle) == EP0_SIZE);
     }
     CHECK(host_in(packet, &toggle) == NAK);
     CHECK(host_out(NULL, 0, 1) == ACK);
@@ -339,131 +341,319 @@ static void test_endpoint_halt(void)
     CHECK(control_write(0x00, REQ_SET_FEATURE, 1, 0, NULL, 0) == STALL);
 }
 
-static void test_output_report(void)
+/* SET_REPORT(Output) the way a host sends a numbered report: the Report ID
+ * in wValue and again as the first byte of the data. */
+static int write_output(const uint8_t *report, uint8_t length)
 {
-    uint8_t state = 0x14;
+    return control_write(0x21, HID_SET_REPORT,
+                         (uint16_t)((HID_REPORT_OUTPUT << 8) | report[0]), 0,
+                         report, length);
+}
 
+static void clear_events(void)
+{
     usb_events = 0;
-    CHECK(control_write(0x21, HID_SET_REPORT, HID_REPORT_OUTPUT << 8, 0,
-                        &state, 1) == ACK);
-    CHECK(usb_events == USB_EVT_STATE);
-    CHECK(usb_rx_state == 0x14);
+    usb_rx_ignored = 0;
+    usb_rx_mode = 0;
+    memset((void *)usb_rx_data, 0xEE, sizeof(usb_rx_data));
+}
+
+static void test_ansi_report(void)
+{
+    uint8_t report[ANSI_REPORT_SIZE] = { REPORT_ID_ANSI, 0 };
 
     /* every value of the byte arrives unchanged */
     for (int value = 0; value < 256; value++) {
-        state = (uint8_t)value;
-        usb_events = 0;
-        CHECK(control_write(0x21, HID_SET_REPORT, HID_REPORT_OUTPUT << 8, 0,
-                            &state, 1) == ACK);
-        CHECK(usb_events == USB_EVT_STATE && usb_rx_state == value);
+        report[1] = (uint8_t)value;
+        clear_events();
+        CHECK(write_output(report, sizeof(report)) == ACK);
+        CHECK(usb_events == USB_EVT_WRITE);
+        CHECK(usb_rx_mode == REPORT_ID_ANSI);
+        CHECK(usb_rx_data[0] == value);
+        CHECK(usb_rx_ignored == 0);
+    }
+}
+
+static void test_rgb_report(void)
+{
+    static const uint8_t samples[][4] = {
+        { 0x00, 0x00, 0x00, 0x00 },
+        { 0xFF, 0xFF, 0xFF, 0xFF },
+        { 0x30, 0xFF, 0x80, 0x00 }, /* the example in docs/protocol.md */
+        { 0xC0, 0x01, 0x02, 0x03 },
+        { 0x4F, 0x12, 0x34, 0x56 }, /* reserved bits set: passed on as is */
+    };
+
+    for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
+        uint8_t report[RGB_REPORT_SIZE] = { REPORT_ID_RGB };
+
+        memcpy(report + 1, samples[i], 4);
+        clear_events();
+        CHECK(write_output(report, sizeof(report)) == ACK);
+        CHECK(usb_events == USB_EVT_WRITE);
+        CHECK(usb_rx_mode == REPORT_ID_RGB);
+        CHECK(memcmp((const void *)usb_rx_data, samples[i], 4) == 0);
+        CHECK(usb_rx_ignored == 0);
+    }
+}
+
+static void test_padded_reports_are_accepted(void)
+{
+    /* Some host stacks send every Output report at the length of the
+     * longest one. The extra bytes must not turn a good report into an
+     * ignored one. */
+    uint8_t ansi[RGB_REPORT_SIZE] = { REPORT_ID_ANSI, 0x32, 0, 0, 0 };
+    uint8_t rgb[EP0_SIZE] = { REPORT_ID_RGB, 0x30, 0xFF, 0x80, 0x00 };
+
+    clear_events();
+    CHECK(write_output(ansi, sizeof(ansi)) == ACK);
+    CHECK(usb_events == USB_EVT_WRITE);
+    CHECK(usb_rx_mode == REPORT_ID_ANSI && usb_rx_data[0] == 0x32);
+
+    clear_events();
+    CHECK(write_output(rgb, sizeof(rgb)) == ACK);
+    CHECK(usb_events == USB_EVT_WRITE);
+    CHECK(usb_rx_mode == REPORT_ID_RGB);
+    CHECK(usb_rx_data[0] == 0x30 && usb_rx_data[1] == 0xFF &&
+          usb_rx_data[2] == 0x80 && usb_rx_data[3] == 0x00);
+}
+
+/* One ignored report: acknowledged on the bus, counted, nothing else. */
+#define CHECK_IGNORED(expr)                                               \
+    do {                                                                  \
+        clear_events();                                                   \
+        CHECK((expr) == ACK);                                             \
+        CHECK(usb_events == USB_EVT_IGNORED);                             \
+        CHECK(usb_rx_ignored == 1);                                       \
+        CHECK(usb_rx_mode == 0 && usb_rx_data[0] == 0xEE);                \
+    } while (0)
+
+static void test_ignored_reports(void)
+{
+    uint8_t report[EP0_SIZE] = { 0 };
+
+    /* unknown Report IDs, every one of them */
+    for (int id = 0; id < 256; id++) {
+        if (id == REPORT_ID_ANSI || id == REPORT_ID_RGB) {
+            continue;
+        }
+        report[0] = (uint8_t)id;
+        report[1] = 0x32;
+        CHECK_IGNORED(write_output(report, RGB_REPORT_SIZE));
     }
 
-    /* an Input report does not exist */
-    usb_events = 0;
-    CHECK(control_write(0x21, HID_SET_REPORT, 1 << 8, 0, &state, 1) == STALL);
+    /* too short for its ID */
+    report[0] = REPORT_ID_ANSI;
+    CHECK_IGNORED(write_output(report, ANSI_REPORT_SIZE - 1));
+    report[0] = REPORT_ID_RGB;
+    for (uint8_t n = 1; n < RGB_REPORT_SIZE; n++) {
+        CHECK_IGNORED(write_output(report, n));
+    }
+
+    /* the ID in the request and the ID in the data disagree */
+    report[0] = REPORT_ID_RGB;
+    CHECK_IGNORED(control_write(0x21, HID_SET_REPORT,
+                                (HID_REPORT_OUTPUT << 8) | REPORT_ID_ANSI, 0,
+                                report, RGB_REPORT_SIZE));
+    report[0] = REPORT_ID_ANSI;
+    CHECK_IGNORED(control_write(0x21, HID_SET_REPORT,
+                                (HID_REPORT_OUTPUT << 8) | REPORT_ID_RGB, 0,
+                                report, RGB_REPORT_SIZE));
+
+    /* an Output report with no data at all */
+    CHECK_IGNORED(control_write(0x21, HID_SET_REPORT,
+                                (HID_REPORT_OUTPUT << 8) | REPORT_ID_ANSI, 0,
+                                NULL, 0));
+
+    /* longer than one packet: cannot even be received, so it is refused
+     * on the bus, and counted all the same */
+    clear_events();
+    host_setup(0x21, HID_SET_REPORT, (HID_REPORT_OUTPUT << 8) | REPORT_ID_RGB,
+               0, EP0_SIZE + 1);
+    CHECK(host_out(report, EP0_SIZE, 1) == STALL);
+    CHECK(usb_events == USB_EVT_IGNORED && usb_rx_ignored == 1);
+
+    /* the count adds up between two visits of the main loop, and stops at
+     * 255 instead of wrapping */
+    clear_events();
+    report[0] = 0x7F;
+    for (int i = 0; i < 300; i++) {
+        CHECK(write_output(report, 2) == ACK);
+        CHECK(usb_rx_ignored == (i < 255 ? i + 1 : 255));
+    }
+
+    /* a good report after bad ones: both are reported */
+    report[0] = REPORT_ID_ANSI;
+    report[1] = 0x02;
+    CHECK(write_output(report, ANSI_REPORT_SIZE) == ACK);
+    CHECK(usb_events == (USB_EVT_IGNORED | USB_EVT_WRITE));
+    CHECK(usb_rx_mode == REPORT_ID_ANSI && usb_rx_data[0] == 0x02);
+
+    /* an Input report does not exist: that is a protocol error, not a
+     * report to ignore */
+    clear_events();
+    CHECK(control_write(0x21, HID_SET_REPORT, (1 << 8) | REPORT_ID_ANSI, 0,
+                        report, ANSI_REPORT_SIZE) == STALL);
     CHECK(usb_events == 0);
 }
 
 static void test_repeated_data_packet_is_ignored(void)
 {
     uint8_t packet[EP0_SIZE];
-    uint8_t first = 0x01;
-    uint8_t wrong = 0x04;
+    uint8_t good[ANSI_REPORT_SIZE] = { REPORT_ID_ANSI, 0x02 };
+    uint8_t stale[ANSI_REPORT_SIZE] = { REPORT_ID_ANSI, 0x01 };
     int toggle;
 
-    usb_events = 0;
-    host_setup(0x21, HID_SET_REPORT, HID_REPORT_OUTPUT << 8, 0, 1);
-    /* a DATA0 packet where DATA1 is expected is a stale repeat */
-    CHECK(host_out(&wrong, 1, 0) == ACK);
+    clear_events();
+    host_setup(0x21, HID_SET_REPORT, (HID_REPORT_OUTPUT << 8) | REPORT_ID_ANSI,
+               0, ANSI_REPORT_SIZE);
+    /* a DATA0 packet where DATA1 is expected is a stale repeat: not even
+     * an "ignored report", it simply did not happen */
+    CHECK(host_out(stale, sizeof(stale), 0) == ACK);
     CHECK(usb_events == 0);
     CHECK(host_in(packet, &toggle) == NAK); /* still waiting for the data */
-    CHECK(host_out(&first, 1, 1) == ACK);
-    CHECK(usb_events == USB_EVT_STATE && usb_rx_state == 0x01);
+    CHECK(host_out(good, sizeof(good), 1) == ACK);
+    CHECK(usb_events == USB_EVT_WRITE && usb_rx_data[0] == 0x02);
     CHECK(host_in(packet, &toggle) == 0);
 }
 
+#define FEATURE_VALUE ((HID_REPORT_FEATURE << 8) | REPORT_ID_FEATURE)
+
 static void test_feature_report(void)
 {
-    uint8_t buf[16];
-    uint8_t report[FEATURE_REPORT_SIZE] = { 0 };
+    uint8_t buf[64];
+    uint8_t report[FEATURE_REPORT_SIZE] = { REPORT_ID_FEATURE };
 
-    /* GET returns what the main loop left in usb_feature */
+    CHECK(FEATURE_REPORT_SIZE <= EP0_SIZE); /* usb.c sends it in one packet */
+
+    /* GET returns what the main loop left in usb_feature, ID first */
     for (int i = 0; i < FEATURE_REPORT_SIZE; i++) {
         usb_feature[i] = (uint8_t)(0xA0 + i);
     }
-    CHECK(control_read(0xA1, HID_GET_REPORT, HID_REPORT_FEATURE << 8, 0,
+    usb_feature[FEAT_ID] = REPORT_ID_FEATURE;
+    CHECK(control_read(0xA1, HID_GET_REPORT, FEATURE_VALUE, 0,
                        FEATURE_REPORT_SIZE, buf) == FEATURE_REPORT_SIZE);
     CHECK(memcmp(buf, usb_feature, FEATURE_REPORT_SIZE) == 0);
-    /* hidraw may ask for more than the report is long */
-    CHECK(control_read(0xA1, HID_GET_REPORT, HID_REPORT_FEATURE << 8, 0, 64,
-                       buf) == FEATURE_REPORT_SIZE);
-    /* the Output report can be read back too */
-    CHECK(control_read(0xA1, HID_GET_REPORT, HID_REPORT_OUTPUT << 8, 0, 1,
-                       buf) == 1);
-    CHECK(buf[0] == usb_feature[FEAT_STATE]);
-    CHECK(control_read(0xA1, HID_GET_REPORT, 1 << 8, 0, 1, buf) == STALL);
+    /* a host may ask for more than the report is long, or for less */
+    CHECK(control_read(0xA1, HID_GET_REPORT, FEATURE_VALUE, 0, 64, buf) ==
+          FEATURE_REPORT_SIZE);
+    CHECK(control_read(0xA1, HID_GET_REPORT, FEATURE_VALUE, 0, EP0_SIZE, buf) ==
+          FEATURE_REPORT_SIZE);
+    CHECK(control_read(0xA1, HID_GET_REPORT, FEATURE_VALUE, 0, 5, buf) == 5);
+    CHECK(memcmp(buf, usb_feature, 5) == 0);
 
-    /* SET carries brightness and timeout */
-    report[FEAT_BRIGHTNESS] = 77;
+    /* nothing else can be read */
+    for (int id = 0; id < 256; id++) {
+        if (id != REPORT_ID_FEATURE) {
+            CHECK(control_read(0xA1, HID_GET_REPORT,
+                               (uint16_t)((HID_REPORT_FEATURE << 8) | id), 0,
+                               FEATURE_REPORT_SIZE, buf) == STALL);
+        }
+    }
+    CHECK(control_read(0xA1, HID_GET_REPORT,
+                       (HID_REPORT_OUTPUT << 8) | REPORT_ID_ANSI, 0, 2,
+                       buf) == STALL);
+    CHECK(control_read(0xA1, HID_GET_REPORT, (1 << 8) | REPORT_ID_ANSI, 0, 2,
+                       buf) == STALL);
+
+    /* SET carries the brightness limit and the timeout */
+    report[FEAT_LIMIT] = 77;
     report[FEAT_TIMEOUT_L] = 0x2C;
     report[FEAT_TIMEOUT_H] = 0x01; /* 300 s */
-    usb_events = 0;
-    CHECK(control_write(0x21, HID_SET_REPORT, HID_REPORT_FEATURE << 8, 0,
-                        report, FEATURE_REPORT_SIZE) == ACK);
+    clear_events();
+    CHECK(control_write(0x21, HID_SET_REPORT, FEATURE_VALUE, 0, report,
+                        FEATURE_REPORT_SIZE) == ACK);
     CHECK(usb_events == USB_EVT_CONFIG);
-    CHECK(usb_rx_brightness == 77 && usb_rx_timeout == 300);
+    CHECK(usb_rx_limit == 77 && usb_rx_timeout == 300);
+
+    /* the last two bytes are optional */
+    report[FEAT_LIMIT] = 0;
+    report[FEAT_TIMEOUT_L] = 0;
+    report[FEAT_TIMEOUT_H] = 0;
+    clear_events();
+    CHECK(control_write(0x21, HID_SET_REPORT, FEATURE_VALUE, 0, report,
+                        FEAT_TIMEOUT_H + 1) == ACK);
+    CHECK(usb_events == USB_EVT_CONFIG);
+    CHECK(usb_rx_limit == 0 && usb_rx_timeout == 0);
+    report[FEAT_LIMIT] = 255;
+    report[FEAT_TIMEOUT_L] = 0xFF;
+    report[FEAT_TIMEOUT_H] = 0xFF;
+    CHECK(control_write(0x21, HID_SET_REPORT, FEATURE_VALUE, 0, report,
+                        FEATURE_REPORT_SIZE) == ACK);
+    CHECK(usb_rx_limit == 255 && usb_rx_timeout == 0xFFFF);
+
+    /* too short to hold the settings, or not the Feature report's ID:
+     * nothing happens (and it is not an ignored Output report either) */
+    clear_events();
+    CHECK(control_write(0x21, HID_SET_REPORT, FEATURE_VALUE, 0, report,
+                        FEAT_TIMEOUT_H) == ACK);
+    CHECK(usb_events == 0);
+    report[0] = REPORT_ID_ANSI;
+    CHECK(control_write(0x21, HID_SET_REPORT, FEATURE_VALUE, 0, report,
+                        FEATURE_REPORT_SIZE) == ACK);
+    CHECK(control_write(0x21, HID_SET_REPORT,
+                        (HID_REPORT_FEATURE << 8) | REPORT_ID_ANSI, 0, report,
+                        FEATURE_REPORT_SIZE) == ACK);
+    CHECK(usb_events == 0 && usb_rx_ignored == 0);
+    report[0] = REPORT_ID_FEATURE;
 
     /* writing back what was read must not do anything surprising */
-    memcpy(report, usb_feature, FEATURE_REPORT_SIZE);
-    usb_feature[FEAT_PROTOCOL] = PROTOCOL_VERSION;
-    usb_feature[FEAT_COMMAND] = 0;
-    memcpy(report, usb_feature, FEATURE_REPORT_SIZE);
-    usb_events = 0;
-    CHECK(control_write(0x21, HID_SET_REPORT, HID_REPORT_FEATURE << 8, 0,
-                        report, FEATURE_REPORT_SIZE) == ACK);
+    usb_feature[FEAT_COMMAND_A] = 0;
+    usb_feature[FEAT_COMMAND_B] = 0;
+    clear_events();
+    CHECK(control_write(0x21, HID_SET_REPORT, FEATURE_VALUE, 0, usb_feature,
+                        FEATURE_REPORT_SIZE) == ACK);
     CHECK(usb_events == USB_EVT_CONFIG);
 
     /* a report too long for one packet is refused */
-    CHECK(control_write(0x21, HID_SET_REPORT, HID_REPORT_FEATURE << 8, 0,
-                        report, 0) == ACK); /* wLength 0: nothing to do */
-    host_setup(0x21, HID_SET_REPORT, HID_REPORT_FEATURE << 8, 0, 9);
-    CHECK(host_out(report, 8, 1) == STALL);
+    host_setup(0x21, HID_SET_REPORT, FEATURE_VALUE, 0, EP0_SIZE + 1);
+    CHECK(host_out(report, EP0_SIZE, 1) == STALL);
+    CHECK(usb_rx_ignored == 0); /* counted for Output reports only */
 }
 
 static void test_bootloader_request(void)
 {
     uint8_t packet[EP0_SIZE];
-    uint8_t report[FEATURE_REPORT_SIZE] = { 0 };
+    uint8_t report[FEATURE_REPORT_SIZE] = { REPORT_ID_FEATURE };
     int toggle;
 
-    report[FEAT_BRIGHTNESS] = 32;
+    report[FEAT_LIMIT] = 128;
     report[FEAT_TIMEOUT_L] = 60;
 
     /* half the magic is not enough */
-    report[FEAT_COMMAND] = BOOTLOADER_MAGIC_7;
-    usb_events = 0;
-    CHECK(control_write(0x21, HID_SET_REPORT, HID_REPORT_FEATURE << 8, 0,
-                        report, FEATURE_REPORT_SIZE) == ACK);
+    report[FEAT_COMMAND_A] = BOOTLOADER_MAGIC_A;
+    clear_events();
+    CHECK(control_write(0x21, HID_SET_REPORT, FEATURE_VALUE, 0, report,
+                        FEATURE_REPORT_SIZE) == ACK);
+    CHECK(!(usb_events & USB_EVT_BOOTLOADER));
+    report[FEAT_COMMAND_A] = 0;
+    report[FEAT_COMMAND_B] = BOOTLOADER_MAGIC_B;
+    CHECK(control_write(0x21, HID_SET_REPORT, FEATURE_VALUE, 0, report,
+                        FEATURE_REPORT_SIZE) == ACK);
     CHECK(!(usb_events & USB_EVT_BOOTLOADER));
 
     /* the full magic: reported only once the host has its status packet,
      * so the transfer ends cleanly before the device drops off the bus */
-    report[FEAT_PROTOCOL] = BOOTLOADER_MAGIC_6;
-    usb_events = 0;
-    host_setup(0x21, HID_SET_REPORT, HID_REPORT_FEATURE << 8, 0,
-               FEATURE_REPORT_SIZE);
+    report[FEAT_COMMAND_A] = BOOTLOADER_MAGIC_A;
+    clear_events();
+    host_setup(0x21, HID_SET_REPORT, FEATURE_VALUE, 0, FEATURE_REPORT_SIZE);
     CHECK(host_out(report, FEATURE_REPORT_SIZE, 1) == ACK);
     CHECK(!(usb_events & USB_EVT_BOOTLOADER));
     CHECK(host_in(packet, &toggle) == 0);
     CHECK(usb_events & USB_EVT_BOOTLOADER);
 
     /* a request abandoned before its status stage does not fire later */
-    usb_events = 0;
-    host_setup(0x21, HID_SET_REPORT, HID_REPORT_FEATURE << 8, 0,
-               FEATURE_REPORT_SIZE);
+    clear_events();
+    host_setup(0x21, HID_SET_REPORT, FEATURE_VALUE, 0, FEATURE_REPORT_SIZE);
     CHECK(host_out(report, FEATURE_REPORT_SIZE, 1) == ACK);
     CHECK(control_write(0x21, HID_SET_IDLE, 0, 0, NULL, 0) == ACK);
     CHECK(!(usb_events & USB_EVT_BOOTLOADER));
+
+    /* the magic in an Output report means nothing */
+    clear_events();
+    report[0] = REPORT_ID_RGB;
+    CHECK(write_output(report, FEATURE_REPORT_SIZE) == ACK);
+    CHECK(usb_events == USB_EVT_WRITE);
 }
 
 static void test_reset_and_suspend(void)
@@ -513,28 +703,39 @@ static void test_garbage(void)
     /* vendor request */
     CHECK(control_write(0x40, 0x55, 0, 0, NULL, 0) == STALL);
     /* class request to something that is not the interface */
-    CHECK(control_write(0x22, HID_SET_REPORT, HID_REPORT_OUTPUT << 8, 0,
-                        packet, 1) == STALL);
+    packet[0] = REPORT_ID_ANSI;
+    packet[1] = 0x02;
+    clear_events();
+    CHECK(control_write(0x22, HID_SET_REPORT,
+                        (HID_REPORT_OUTPUT << 8) | REPORT_ID_ANSI, 0, packet,
+                        ANSI_REPORT_SIZE) == STALL);
+    CHECK(usb_events == 0);
     /* unexpected OUT while idle is swallowed */
     bus_reset();
-    usb_events = 0;
-    CHECK(host_out(packet, 1, 0) == ACK);
+    clear_events();
+    CHECK(host_out(packet, 2, 0) == ACK);
     CHECK(usb_events == 0);
 
-    /* every standard and class request code, with and without data:
-     * nothing may crash or leave the endpoint stuck */
+    /* every request type and code, with a full packet of data: nothing may
+     * crash or leave the endpoint stuck */
+    memset(packet, 0x5A, sizeof(packet));
     for (int type = 0; type < 256; type++) {
         for (int request = 0; request < 256; request++) {
-            host_setup((uint8_t)type, (uint8_t)request, 0x0300, 0, 8);
+            host_setup((uint8_t)type, (uint8_t)request, 0x0300, 0, EP0_SIZE);
             host_in(packet, &toggle);
-            host_out(packet, 8, 1);
+            host_out(packet, EP0_SIZE, 1);
             host_in(packet, &toggle);
         }
     }
     bus_reset();
-    usb_events = 0;
+    clear_events();
     uint8_t buf[32];
     CHECK(GET_DESCRIPTOR(DESC_DEVICE, 0, 18, buf) == 18);
+    /* and reports still get through */
+    packet[0] = REPORT_ID_ANSI;
+    packet[1] = 0x32;
+    CHECK(write_output(packet, ANSI_REPORT_SIZE) == ACK);
+    CHECK(usb_events == USB_EVT_WRITE && usb_rx_data[0] == 0x32);
 }
 
 int main(void)
@@ -544,7 +745,10 @@ int main(void)
     test_zero_length_packet();
     test_enumeration();
     test_endpoint_halt();
-    test_output_report();
+    test_ansi_report();
+    test_rgb_report();
+    test_padded_reports_are_accepted();
+    test_ignored_reports();
     test_repeated_data_packet_is_ignored();
     test_feature_report();
     test_bootloader_request();

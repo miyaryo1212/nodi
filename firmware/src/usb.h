@@ -14,20 +14,23 @@
 #include "ch552.h"
 #include "protocol.h"
 
-#define USB_EVT_STATE      0x01 /* Output report: usb_rx_state             */
-#define USB_EVT_CONFIG     0x02 /* Feature report: brightness and timeout  */
-#define USB_EVT_LINK       0x04 /* bus reset, or resume from suspend       */
-#define USB_EVT_BOOTLOADER 0x08 /* host asked for the USB bootloader       */
+#define USB_EVT_WRITE      0x01 /* Output report: usb_rx_mode, usb_rx_data  */
+#define USB_EVT_CONFIG     0x02 /* Feature report: limit and timeout        */
+#define USB_EVT_LINK       0x04 /* bus reset, or resume from suspend        */
+#define USB_EVT_BOOTLOADER 0x08 /* host asked for the USB bootloader        */
+#define USB_EVT_IGNORED    0x10 /* Output reports dropped: usb_rx_ignored   */
 
 extern volatile uint8_t  usb_events;
-extern volatile uint8_t  usb_rx_state;
-extern volatile uint8_t  usb_rx_brightness;
+extern volatile uint8_t  usb_rx_mode;    /* REPORT_ID_ANSI or REPORT_ID_RGB */
+extern volatile uint8_t  usb_rx_data[4]; /* the bytes after the Report ID   */
+extern volatile uint8_t  usb_rx_ignored; /* how many, since last picked up  */
+extern volatile uint8_t  usb_rx_limit;
 extern volatile uint16_t usb_rx_timeout;
-extern volatile uint8_t  usb_suspended; /* bus idle: host asleep or off     */
+extern volatile uint8_t  usb_suspended;  /* bus idle: host asleep or off    */
 
-/* What GET_REPORT(Feature) returns. The main loop keeps it up to date and
- * must write it with interrupts off. */
-extern uint8_t usb_feature[FEATURE_REPORT_SIZE];
+/* What GET_REPORT(Feature) returns, Report ID first. The main loop keeps it
+ * up to date and must write it with interrupts off. */
+extern __idata uint8_t usb_feature[FEATURE_REPORT_SIZE];
 
 void usb_init(void);
 void usb_detach(void);

@@ -10,19 +10,27 @@
 #include <stdint.h>
 #include "protocol.h"
 
-/* Reset everything, including brightness and timeout, to the defaults. */
+/* Reset everything, including the brightness limit and the timeout, to the
+ * defaults. */
 void lamp_init(void);
 
-/* The USB link came (back) up: bus reset or resume. Forget the last pattern
- * and show STATE_BOOT until the host writes again. Keeps brightness/timeout. */
+/* The USB link came (back) up: bus reset or resume. Forget the last write
+ * and show STATE_BOOT until the host writes again. Keeps limit and timeout. */
 void lamp_link_reset(void);
 
-/* The host wrote an Output report: `state` is a pattern number (a row of
- * PATTERN_TABLE in config.h). A number without a row is shown as
- * STATE_UNKNOWN and sets LAMP_FLAG_UNDEFINED. */
-void lamp_host_write(uint8_t state);
+/* The host wrote report 0x01 (ANSI mode): `value` is the byte after the
+ * Report ID. */
+void lamp_write_ansi(uint8_t value);
 
-void lamp_set_brightness(uint8_t brightness);
+/* The host wrote report 0x02 (RGB mode): `data` is the four bytes after
+ * the Report ID (control, R, G, B). */
+void lamp_write_rgb(const uint8_t *data);
+
+/* The host wrote `count` Output reports that had to be ignored (unknown
+ * Report ID, or too short). They do not count as a sign of life. */
+void lamp_write_ignored(uint8_t count);
+
+void lamp_set_limit(uint8_t limit);
 void lamp_set_timeout(uint16_t seconds);
 
 /* Call every 10 ms. */
@@ -32,11 +40,7 @@ void lamp_tick(void);
  * is non-zero the result is dark. */
 void lamp_render(uint8_t *grb, uint8_t suspended);
 
-/* The pattern number being shown right now: what the host wrote, or
- * STATE_BOOT / STATE_UNKNOWN when the lamp decides for itself. */
-uint8_t lamp_shown_state(void);
-
-/* Fill the Feature report (FEATURE_REPORT_SIZE bytes). */
+/* Fill the Feature report (FEATURE_REPORT_SIZE bytes, Report ID first). */
 void lamp_get_feature(uint8_t *report);
 
 #endif /* LAMP_H */

@@ -52,8 +52,11 @@ $(BUILD)/$(TARGET).hex: $(BUILD)/$(TARGET).ihx
 $(BUILD)/$(TARGET).bin: $(BUILD)/$(TARGET).hex
 	$(OBJCOPY) -I ihex -O binary $< $@
 
+# Internal RAM is the scarce thing on this chip: the .mem file shows how
+# much is left for the stack.
 size: $(BUILD)/$(TARGET).bin
 	@echo "code: $$(wc -c < $<) bytes of $$(( $(CODE_SIZE) )) available"
+	@grep -E "Stack starts" $(BUILD)/$(TARGET).mem
 
 # ---- host-side tests ------------------------------------------------------
 TEST_CFLAGS := -std=c11 -Wall -Wextra -Werror -O1 -g \
