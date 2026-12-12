@@ -1,3 +1,117 @@
 # usb-status-lamp
 
-USB HID status lamp for mini PC servers (work in progress).
+**English overview.** A status lamp the size of a nano receiver for the front USB-A port of a
+mini PC server. It shows up as a vendor-defined USB HID device (no driver), the host writes one
+byte (colour + mode), and the lamp shows it on one RGB LED. If the host stops writing, for
+example because the OS hangs, the lamp switches to a distinct "unknown" display by itself
+instead of staying green. Everything is here: board (KiCad, the plug is the board edge), firmware
+(CH552E, SDCC), Linux host side (Python CLI, udev rule, systemd unit) and a printable case
+(OpenSCAD). **Nothing has been built yet: the design passes its checks, but no board has been
+made, flashed or printed.** Documentation is in Japanese.
+
+---
+
+ミニ PC サーバーのフロントの USB-A に挿す、ナノレシーバーくらいの大きさのステータスランプ。
+サーバーの状態を 1 個の LED の色で見られるようにする。
+
+![基板 (表)](docs/img/board-render-top.png)
+
+> **まだ実機がありません。** 設計はソフト上の検査をすべて通っていますが、基板の製造・ファームの書き込み・
+> ケースの印刷はこれからです。何を確かめて何を確かめていないかは [docs/verification.md](docs/verification.md)。
+
+## どういうものか
+
+- **OS からはベンダー定義の USB HID (Usage Page 0xFF00)**。ドライバは要らない
+- ホストが **1 バイト (色 + 光り方)** を書くと、その色で光る。値はマイコンの RAM にあるだけで、電源を切れば消える
+- **書き込みが途絶えると「不明」表示になる** (既定 60 秒)。OS が固まったときに緑のまま残らない
+- 基板の端がそのまま USB-A プラグ。部品は 7 個 (CH552E、WS2812B-2020、USBLC6-2SC6 ほか)
+- Linux 側は Python 1 ファイル (標準ライブラリだけ) と udev ルールと systemd サービス
+
+| 表示 | 意味 |
+|---|---|
+| ホストが書いた色 (緑 / 青 / 黄 / 赤 など、点灯・点滅・速い点滅・呼吸) | ホストが決めた状態 |
+| **紫の点滅** | **不明**: タイムアウトの時間、ホストから書き込みが無い |
+| 白の呼吸 | 起動直後: 電源が入ってから (または USB のリセット / 復帰から) まだ一度も書かれていない |
+| 消灯 | ホストが「消灯」を書いた、または USB がサスペンドしている (ホストの電源が切れている) |
+
+色の番号と光り方は [docs/protocol.md](docs/protocol.md)。色の割り当て・タイムアウト・明るさの既定値は
+[`firmware/src/config.h`](firmware/src/config.h) にまとめてある。
+
+## 大きさ
+
+| | 幅 × 長さ × 厚さ |
+|---|---|
+| 基板 | 14 × 21 × 2.0 mm (差し込み部は幅 12 mm) |
+| ケースに入れた全体 | 16.7 × 22.4 × 5.8 mm (ポートから出るのは 10.4 mm) |
+
+## 構成
+
+| 場所 | 中身 | ライセンス |
+|---|---|---|
+| [`hardware/`](hardware/) | KiCad 10 の回路図・基板、発注用ファイル ([`hardware/fab/`](hardware/fab/)) | CERN-OHL-P-2.0 |
+| [`case/`](case/) | OpenSCAD のケースと STL ([`case/stl/`](case/stl/)) | CERN-OHL-P-2.0 |
+| [`firmware/`](firmware/) | CH552E のファーム (SDCC) とホスト上で動くテスト | MIT |
+| [`host/`](host/) | Linux 用の CLI、udev ルール、systemd サービスの例 | MIT |
+| [`docs/`](docs/) | プロトコル、ハードの説明、確認の記録、権利の確認 | |
+
+## 使う (Linux)
+
+```sh
+cd host
+sudo make install                      # CLI・udev ルール・サービス用のユーザー・unit
+sudo systemctl enable --now usb-status-lamp
+```
+
+サービスは 20 秒ごとに判定スクリプトを動かし、その出力を色にして書く。付属の例
+([`host/examples/check-systemd.sh`](host/examples/check-systemd.sh)) は `systemctl is-system-running` を見て、
+正常なら緑、失敗した unit があれば赤にする。判定は自分のスクリプトに差し替えられる。手で操作するなら:
+
+```sh
+usb-status-lamp set green
+usb-status-lamp set red blink
+usb-status-lamp status
+usb-status-lamp brightness 64
+usb-status-lamp timeout 120
+```
+
+くわしくは [host/README.md](host/README.md)。
+
+## 作る
+
+1. **基板**: [`hardware/fab/`](hardware/fab/) のガーバー・BOM・配置ファイルを JLCPCB に出す。
+   板厚 **2.0 mm**・**ENIG**。設定と注意は [docs/hardware.md](docs/hardware.md)
+2. **ファーム**: `cd firmware && make && make flash`。未書き込みのチップは挿すだけで USB ブートローダーになる。
+   手順は [firmware/README.md](firmware/README.md)
+3. **ケース**: [`case/stl/`](case/stl/) の `tray.stl` と `lid.stl` を Translucent PETG で印刷する。
+   差し込みが緩いときの裏当て板もある。[case/README.md](case/README.md)
+
+## 開発
+
+| 対象 | コマンド | 要るもの |
+|---|---|---|
+| ファーム | `make -C firmware` / `make -C firmware test` | SDCC 4.x、C コンパイラ |
+| ホスト側 | `make -C host test` | Python 3.8 以上 |
+| 基板 | `make -C hardware check` / `fab` / `docs` | docker (公式の `kicad/kicad:10.0` イメージ) か KiCad 10 |
+| ケース | `make -C case` / `make -C case check` | OpenSCAD |
+
+GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) が同じものを走らせる。
+
+## 今後
+
+- **実機での確認** ([docs/verification.md](docs/verification.md) の「未確認」を順に)
+- **USB の正式な PID**: いまは [pid.codes](https://pid.codes/1209/0001/) の**テスト用 PID (1209:0001)** を使っている。
+  これは一意ではなく、配布・販売する機器には使えない。公開して配るなら pid.codes に PID を申請する
+  (OSS のハードなら無料、repo への PR で申請)。申請はまだしていない
+- マイコンのウォッチドッグ (ファームが止まったら再起動して「起動直後」表示に戻す)
+- サスペンド中の消費電流を USB の規定 (2.5 mA) まで下げる (いまは LED を消すだけ)
+- Windows / macOS 用のホスト側
+
+## ライセンス
+
+- ファーム ([`firmware/`](firmware/)) とホスト側 ([`host/`](host/)): [MIT](LICENSES/MIT.txt)
+- 基板 ([`hardware/`](hardware/)) とケース ([`case/`](case/)): [CERN-OHL-P-2.0](LICENSES/CERN-OHL-P-2.0.txt)
+
+各ファイルの先頭に SPDX の表記がある。くわしくは [LICENSE.md](LICENSE.md)。
+
+blink(1) (ThingM) とは無関係で、名前・コード・回路・プロトコルのどれも使っていない。
+公開前の権利の確認は [docs/rights-check.md](docs/rights-check.md)。

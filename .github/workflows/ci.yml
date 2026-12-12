@@ -1,0 +1,81 @@
+# Everything that can be checked without the hardware.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  firmware:
+    name: Firmware (build and host-side tests)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install SDCC
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends sdcc
+      - name: Build
+        run: |
+          sdcc --version | head -1
+          make -C firmware
+      - name: Test
+        run: make -C firmware test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: |
+            firmware/build/usb-status-lamp.bin
+            firmware/build/usb-status-lamp.hex
+
+  host:
+    name: Host CLI (Python ${{ matrix.python }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.8", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Test
+        run: make -C host test
+      - name: Shell syntax of the example check
+        run: sh -n host/examples/check-systemd.sh
+
+  hardware:
+    name: Hardware (ERC, DRC, fabrication files)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: ERC and DRC (KiCad 10 in docker)
+        run: make -C hardware check
+      - name: Reports
+        if: always()
+        run: cat hardware/build/erc.rpt hardware/build/drc.rpt
+      - name: Fabrication files
+        run: make -C hardware fab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fabrication
+          path: hardware/fab/
+
+  case:
+    name: Case (STL and fit checks)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OpenSCAD
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends openscad
+      - name: STL
+        run: make -B -C case
+      - name: Check
+        run: make -C case check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: case-stl
+          path: case/stl/

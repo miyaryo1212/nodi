@@ -17,7 +17,8 @@ XRAM_SIZE := 0x0400
 
 SDCC     ?= sdcc
 PACKIHX  ?= packihx
-OBJCOPY  ?= sdobjcopy
+# sdobjcopy comes with SDCC; plain objcopy from binutils does the same job
+OBJCOPY  ?= $(shell command -v sdobjcopy || echo objcopy)
 HOSTCC   ?= cc
 WCHISP   ?= wchisp
 CH55XTOOL ?= ch55xtool
