@@ -65,7 +65,8 @@ PLACEMENT = {
     "C1": (3.98, 13.9, 0),       # pad 1 (+5V) straight below the VBUS contact
     "C2": (5.95, 13.9, 180),     # pad 1 (V33) right, above U1 pin 10
     "C3": (0.95, 19.35, 90),     # pad 1 (+5V) at the bottom, next to D1 VDD
-    "D1": (3.2, 19.35, 180),     # DIN top left, VDD bottom left
+    "C4": (8.6, 18.08, 270),     # pad 1 (+5V) on top, right below U2 pin 5
+    "D1": (3.2, 19.35, 0),       # DIN top left, VDD bottom left
     "R1": (10.06, 18.2, 0),      # pad 1 (D+) below the D+ track
     "JP1": (11.9, 18.9, 270),    # pad 1 (BOOT) on top
 }
@@ -384,9 +385,11 @@ def route(b):
     b.expect("C2", 2, 5.47, 13.9, "GND")
     b.expect("C3", 1, 0.95, 19.83, "+5V")
     b.expect("C3", 2, 0.95, 18.87, "GND")
-    b.expect("D1", 3, 2.285, 18.8, "LED_DIN")
-    b.expect("D1", 2, 4.115, 18.8, "GND")
-    b.expect("D1", 4, 2.285, 19.9, "+5V")
+    b.expect("C4", 1, 8.6, 17.6, "+5V")
+    b.expect("C4", 2, 8.6, 18.56, "GND")
+    b.expect("D1", 3, 2.525, 18.725, "LED_DIN")
+    b.expect("D1", 2, 3.875, 18.725, "GND")
+    b.expect("D1", 4, 2.525, 19.975, "+5V")
     b.expect("R1", 1, 9.55, 18.2, "D+")
     b.expect("R1", 2, 10.57, 18.2, "BOOT")
     b.expect("JP1", 1, 11.9, 18.4, "BOOT")
@@ -399,11 +402,12 @@ def route(b):
     # into U1 pin 7 (UDM).
     b.track("D-", [(6.0, contact_end), (6.0, 9.6), (7.65, 11.25),
                    (7.65, 16.7), (5.7, 16.7)], W_USB)
-    # D+ runs through U2 pins 1 and 6, passes below U2 and turns left into
-    # U1 pin 6 (UDP). The same track carries on down to R1.
+    # D+ runs through U2 pins 1 and 6, goes on down through R1 pad 1,
+    # passes below C4 (which sits against U2 pin 5) and comes back up into
+    # U1 pin 6 (UDP).
     b.track("D+", [(8.0, contact_end), (8.0, 9.6), (9.55, 11.15),
-                   (9.55, 17.2), (5.7, 17.2)], W_USB)
-    b.track("D+", [(9.55, 17.2), (9.55, 18.2)], W_SIGNAL)
+                   (9.55, 19.3), (7.0, 19.3), (7.0, 17.2), (5.7, 17.2)],
+            W_USB)
 
     # ---- +5V -----------------------------------------------------------------
     # top: plug -> C1 -> under U1 -> pin 9
@@ -412,11 +416,12 @@ def route(b):
     # bottom: from a via under U1 to U2 (pin 5) and to the LED
     v1 = b.via("+5V", 3.5, 14.85)
     v2 = b.via("+5V", 8.6, 15.2)
-    v3 = b.via("+5V", 1.62, 19.9)
-    b.track("+5V", [v1, (3.3, 15.05), (3.3, 18.22), v3], W_POWER, B_Cu)
+    v3 = b.via("+5V", 1.68, 19.9)
+    b.track("+5V", [v1, (3.3, 15.05), (3.3, 18.28), v3], W_POWER, B_Cu)
     b.track("+5V", [(3.3, 15.6), (8.2, 15.6), v2], W_POWER, B_Cu)
-    b.track("+5V", [v2, (8.6, 16.2375)], 0.3)
-    b.track("+5V", [(0.95, 19.83), (1.3, 19.9), (2.285, 19.9)], 0.3)
+    # U2 pin 5 with its bypass capacitor C4 directly below the pin
+    b.track("+5V", [v2, (8.6, 16.2375), (8.6, 17.6)], 0.3)
+    b.track("+5V", [(0.95, 19.83), (1.02, 19.9), (2.525, 19.9)], 0.3)
 
     # ---- V33 -------------------------------------------------------------------
     # U1 pin 10 -> C2, and on the bottom layer around U2 to the boot pads
@@ -431,15 +436,18 @@ def route(b):
             W_SIGNAL)
 
     # ---- LED data -------------------------------------------------------------
-    b.track("LED_DIN", [(1.5, 16.7), (2.75, 16.7), (2.75, 18.335),
-                        (2.285, 18.8)], W_SIGNAL)
+    b.track("LED_DIN", [(1.5, 16.7), (2.75, 16.7), (2.75, 18.5),
+                        (2.525, 18.725)], W_SIGNAL)
 
     # ---- ground: every ground pad goes to the plane on the bottom ------------
     b.track("GND", [(10.5, contact_end), (10.5, 10.3)], 0.5)
     b.via("GND", 10.5, 9.2)
     b.via("GND", 10.5, 10.3)
-    b.track("GND", [(8.6, 12.6), (8.6, 13.9625)], W_GND)       # U2
-    b.via("GND", 8.6, 12.6)
+    # U2: the via as close to pin 2 as it goes (it touches the pad)
+    b.track("GND", [(8.6, 12.95), (8.6, 13.9625)], W_GND)
+    b.via("GND", 8.6, 12.95)
+    b.track("GND", [(8.6, 18.56), (7.8, 18.56)], 0.25)         # C4
+    b.via("GND", 7.8, 18.56)
     b.track("GND", [(4.46, 13.9), (5.47, 13.9)], 0.25)         # C1, C2
     b.track("GND", [(4.965, 13.9), (4.965, 13.15)], 0.25)
     b.via("GND", 4.965, 13.15)
@@ -447,8 +455,8 @@ def route(b):
     b.via("GND", 4.2, 16.45)
     b.track("GND", [(0.95, 18.87), (0.95, 18.0)], 0.25)        # C3
     b.via("GND", 0.95, 18.0)
-    b.track("GND", [(4.115, 18.8), (4.95, 18.8)], 0.25)        # D1
-    b.via("GND", 4.95, 18.8)
+    b.track("GND", [(3.875, 18.725), (4.85, 18.725)], 0.25)    # D1
+    b.via("GND", 4.85, 18.725)
 
 
 def main(netlist_path, out_path):

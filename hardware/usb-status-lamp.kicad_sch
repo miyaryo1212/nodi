@@ -1372,7 +1372,7 @@
 					(justify left)
 				)
 			)
-			(property "Value" "WS2812B-2020"
+			(property "Value" "XL-2020RGBC-WS2812B"
 				(at 1.27 -8.89 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -1383,7 +1383,7 @@
 					(justify left)
 				)
 			)
-			(property "Footprint" "LED_SMD:LED_WS2812B-2020_PLCC4_2.0x2.0mm"
+			(property "Footprint" "usb-status-lamp:LED_XL-2020RGBC_2.0x2.0mm"
 				(at 0 0 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -1394,7 +1394,7 @@
 					)
 				)
 			)
-			(property "Datasheet" "https://www.world-semi.com/ws2812-family/"
+			(property "Datasheet" "https://www.lcsc.com/product-detail/C5349955.html"
 				(at 0 0 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -1405,7 +1405,7 @@
 					)
 				)
 			)
-			(property "Description" "RGB LED with integrated driver, 2.0 x 2.0 mm"
+			(property "Description" "RGB LED with integrated WS2812-type driver, 2.0 x 2.0 mm, supply 3.5 to 5.5 V"
 				(at 0 0 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -1686,6 +1686,16 @@
 	)
 	(wire
 		(pts
+			(xy 83.82 105.41) (xy 83.82 104.14)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "05e97a6f-a4de-5054-970b-c3e3ded96b39")
+	)
+	(wire
+		(pts
 			(xy 142.24 76.2) (xy 157.48 76.2)
 		)
 		(stroke
@@ -1743,6 +1753,16 @@
 			(type default)
 		)
 		(uuid "1f90ce70-4d35-520f-af3b-da156eaab354")
+	)
+	(wire
+		(pts
+			(xy 83.82 113.03) (xy 83.82 114.3)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "24b023b1-3a2b-5807-b6c6-4ad9bf11939a")
 	)
 	(wire
 		(pts
@@ -2176,7 +2196,7 @@
 	)
 	(symbol
 		(lib_id "usb-status-lamp:GND")
-		(at 215.9 87.63 0)
+		(at 200.66 104.14 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -2186,7 +2206,7 @@
 		(dnp no)
 		(uuid "1bb3af48-ec30-52a2-a48c-d8447b5df075")
 		(property "Reference" "#PWR13"
-			(at 215.9 93.98 0)
+			(at 200.66 110.49 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2197,7 +2217,7 @@
 			)
 		)
 		(property "Value" "GND"
-			(at 215.9 91.44 0)
+			(at 200.66 107.95 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -2207,7 +2227,7 @@
 			)
 		)
 		(property "Footprint" ""
-			(at 215.9 87.63 0)
+			(at 200.66 104.14 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2219,7 +2239,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 215.9 87.63 0)
+			(at 200.66 104.14 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2231,7 +2251,7 @@
 			)
 		)
 		(property "Description" "Power symbol: global net GND"
-			(at 215.9 87.63 0)
+			(at 200.66 104.14 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2939,8 +2959,8 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:GND")
-		(at 134.62 106.68 0)
+		(lib_id "usb-status-lamp:+5V")
+		(at 83.82 104.14 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -2950,7 +2970,7 @@
 		(dnp no)
 		(uuid "5d6bd044-6b17-5205-99a0-ce66d6333ce7")
 		(property "Reference" "#PWR07"
-			(at 134.62 113.03 0)
+			(at 83.82 107.95 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2960,8 +2980,8 @@
 				)
 			)
 		)
-		(property "Value" "GND"
-			(at 134.62 110.49 0)
+		(property "Value" "+5V"
+			(at 83.82 100.33 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -2971,7 +2991,7 @@
 			)
 		)
 		(property "Footprint" ""
-			(at 134.62 106.68 0)
+			(at 83.82 104.14 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2983,7 +3003,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 134.62 106.68 0)
+			(at 83.82 104.14 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2994,8 +3014,8 @@
 				(justify left)
 			)
 		)
-		(property "Description" "Power symbol: global net GND"
-			(at 134.62 106.68 0)
+		(property "Description" "Power symbol: global net +5V (USB VBUS)"
+			(at 83.82 104.14 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3013,6 +3033,86 @@
 			(project "usb-status-lamp"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "#PWR07")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "usb-status-lamp:+5V")
+		(at 200.66 76.2 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board no)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "5f330272-fded-5ec5-8436-9706329ad449")
+		(property "Reference" "#PWR14"
+			(at 200.66 80.01 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "+5V"
+			(at 200.66 72.39 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 200.66 76.2 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Datasheet" ""
+			(at 200.66 76.2 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Description" "Power symbol: global net +5V (USB VBUS)"
+			(at 200.66 76.2 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(pin "1"
+			(uuid "dafef729-300f-55ce-81c0-cd1e2da58238")
+		)
+		(instances
+			(project "usb-status-lamp"
+				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
+					(reference "#PWR14")
 					(unit 1)
 				)
 			)
@@ -3127,8 +3227,8 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:GND")
-		(at 157.48 85.09 0)
+		(lib_id "usb-status-lamp:+5V")
+		(at 132.08 73.66 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -3138,6 +3238,166 @@
 		(dnp no)
 		(uuid "60fa2746-3d7d-53d0-b84f-8bb505f19db2")
 		(property "Reference" "#PWR10"
+			(at 132.08 77.47 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "+5V"
+			(at 132.08 69.85 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 132.08 73.66 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Datasheet" ""
+			(at 132.08 73.66 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Description" "Power symbol: global net +5V (USB VBUS)"
+			(at 132.08 73.66 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(pin "1"
+			(uuid "684cae48-691b-59b0-b7f1-95a182da0d3a")
+		)
+		(instances
+			(project "usb-status-lamp"
+				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
+					(reference "#PWR10")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "usb-status-lamp:GND")
+		(at 134.62 106.68 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board no)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "67166478-61a2-57e5-8849-f5608f2421df")
+		(property "Reference" "#PWR09"
+			(at 134.62 113.03 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "GND"
+			(at 134.62 110.49 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 134.62 106.68 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Datasheet" ""
+			(at 134.62 106.68 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Description" "Power symbol: global net GND"
+			(at 134.62 106.68 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(pin "1"
+			(uuid "595b7dc1-5f7d-5236-8cc0-50be361c4d33")
+		)
+		(instances
+			(project "usb-status-lamp"
+				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
+					(reference "#PWR09")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "usb-status-lamp:GND")
+		(at 157.48 85.09 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board no)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "6e8ef3d2-61bc-58e3-9d36-78813802f2fe")
+		(property "Reference" "#PWR12"
 			(at 157.48 91.44 0)
 			(hide yes)
 			(show_name no)
@@ -3184,166 +3444,6 @@
 		)
 		(property "Description" "Power symbol: global net GND"
 			(at 157.48 85.09 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(pin "1"
-			(uuid "684cae48-691b-59b0-b7f1-95a182da0d3a")
-		)
-		(instances
-			(project "usb-status-lamp"
-				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
-					(reference "#PWR10")
-					(unit 1)
-				)
-			)
-		)
-	)
-	(symbol
-		(lib_id "usb-status-lamp:GND")
-		(at 106.68 85.09 0)
-		(unit 1)
-		(body_style 1)
-		(exclude_from_sim no)
-		(in_bom no)
-		(on_board no)
-		(in_pos_files yes)
-		(dnp no)
-		(uuid "67166478-61a2-57e5-8849-f5608f2421df")
-		(property "Reference" "#PWR09"
-			(at 106.68 91.44 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Value" "GND"
-			(at 106.68 88.9 0)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Footprint" ""
-			(at 106.68 85.09 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Datasheet" ""
-			(at 106.68 85.09 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Description" "Power symbol: global net GND"
-			(at 106.68 85.09 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(pin "1"
-			(uuid "595b7dc1-5f7d-5236-8cc0-50be361c4d33")
-		)
-		(instances
-			(project "usb-status-lamp"
-				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
-					(reference "#PWR09")
-					(unit 1)
-				)
-			)
-		)
-	)
-	(symbol
-		(lib_id "usb-status-lamp:+5V")
-		(at 200.66 76.2 0)
-		(unit 1)
-		(body_style 1)
-		(exclude_from_sim no)
-		(in_bom no)
-		(on_board no)
-		(in_pos_files yes)
-		(dnp no)
-		(uuid "6e8ef3d2-61bc-58e3-9d36-78813802f2fe")
-		(property "Reference" "#PWR12"
-			(at 200.66 80.01 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Value" "+5V"
-			(at 200.66 72.39 0)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Footprint" ""
-			(at 200.66 76.2 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Datasheet" ""
-			(at 200.66 76.2 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Description" "Power symbol: global net +5V (USB VBUS)"
-			(at 200.66 76.2 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3618,7 +3718,7 @@
 	)
 	(symbol
 		(lib_id "usb-status-lamp:GND")
-		(at 200.66 104.14 0)
+		(at 106.68 85.09 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -3628,7 +3728,7 @@
 		(dnp no)
 		(uuid "98b56383-3f29-574d-9d6f-d03240757c8a")
 		(property "Reference" "#PWR11"
-			(at 200.66 110.49 0)
+			(at 106.68 91.44 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3639,7 +3739,7 @@
 			)
 		)
 		(property "Value" "GND"
-			(at 200.66 107.95 0)
+			(at 106.68 88.9 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -3649,7 +3749,7 @@
 			)
 		)
 		(property "Footprint" ""
-			(at 200.66 104.14 0)
+			(at 106.68 85.09 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3661,7 +3761,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 200.66 104.14 0)
+			(at 106.68 85.09 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3673,7 +3773,7 @@
 			)
 		)
 		(property "Description" "Power symbol: global net GND"
-			(at 200.66 104.14 0)
+			(at 106.68 85.09 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3691,6 +3791,86 @@
 			(project "usb-status-lamp"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "#PWR11")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "usb-status-lamp:GND")
+		(at 215.9 87.63 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board no)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "b13554a3-192c-5456-acf1-984d20999945")
+		(property "Reference" "#PWR15"
+			(at 215.9 93.98 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "GND"
+			(at 215.9 91.44 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 215.9 87.63 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Datasheet" ""
+			(at 215.9 87.63 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Description" "Power symbol: global net GND"
+			(at 215.9 87.63 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(pin "1"
+			(uuid "6235ad46-301a-5216-8bbe-8c16587d6aef")
+		)
+		(instances
+			(project "usb-status-lamp"
+				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
+					(reference "#PWR15")
 					(unit 1)
 				)
 			)
@@ -3993,8 +4173,8 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:+5V")
-		(at 132.08 73.66 0)
+		(lib_id "usb-status-lamp:GND")
+		(at 83.82 114.3 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -4004,7 +4184,7 @@
 		(dnp no)
 		(uuid "d4ce6f78-f5aa-5009-8680-54c0af1e152a")
 		(property "Reference" "#PWR08"
-			(at 132.08 77.47 0)
+			(at 83.82 120.65 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4014,8 +4194,8 @@
 				)
 			)
 		)
-		(property "Value" "+5V"
-			(at 132.08 69.85 0)
+		(property "Value" "GND"
+			(at 83.82 118.11 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -4025,7 +4205,7 @@
 			)
 		)
 		(property "Footprint" ""
-			(at 132.08 73.66 0)
+			(at 83.82 114.3 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4037,7 +4217,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 132.08 73.66 0)
+			(at 83.82 114.3 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4048,8 +4228,8 @@
 				(justify left)
 			)
 		)
-		(property "Description" "Power symbol: global net +5V (USB VBUS)"
-			(at 132.08 73.66 0)
+		(property "Description" "Power symbol: global net GND"
+			(at 83.82 114.3 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4094,7 +4274,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "WS2812B-2020"
+		(property "Value" "XL-2020RGBC-WS2812B"
 			(at 201.93 100.33 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4105,7 +4285,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "LED_SMD:LED_WS2812B-2020_PLCC4_2.0x2.0mm"
+		(property "Footprint" "usb-status-lamp:LED_XL-2020RGBC_2.0x2.0mm"
 			(at 200.66 91.44 0)
 			(hide yes)
 			(show_name no)
@@ -4117,7 +4297,7 @@
 				(justify left)
 			)
 		)
-		(property "Datasheet" "https://www.world-semi.com/ws2812-family/"
+		(property "Datasheet" "https://www.lcsc.com/product-detail/C5349955.html"
 			(at 200.66 91.44 0)
 			(hide yes)
 			(show_name no)
@@ -4129,7 +4309,7 @@
 				(justify left)
 			)
 		)
-		(property "Description" "RGB LED with integrated driver, 2.0 x 2.0 mm"
+		(property "Description" "RGB LED with integrated WS2812-type driver, 2.0 x 2.0 mm, supply 3.5 to 5.5 V"
 			(at 200.66 91.44 0)
 			(hide yes)
 			(show_name no)
@@ -4141,7 +4321,7 @@
 				(justify left)
 			)
 		)
-		(property "LCSC" "C52917434"
+		(property "LCSC" "C5349955"
 			(at 200.66 91.44 0)
 			(hide yes)
 			(show_name no)
@@ -4153,19 +4333,7 @@
 				(justify left)
 			)
 		)
-		(property "MPN" "WS2812B-2020-V6"
-			(at 200.66 91.44 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "LCSC_alt" "C965555"
+		(property "MPN" "XL-2020RGBC-2812B"
 			(at 200.66 91.44 0)
 			(hide yes)
 			(show_name no)
@@ -4273,6 +4441,114 @@
 			(project "usb-status-lamp"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "#PWR05")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "usb-status-lamp:C")
+		(at 83.82 109.22 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "f0bc1ed3-ce0a-54d0-85dd-c1102d6de525")
+		(property "Reference" "C4"
+			(at 86.36 107.95 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "100nF"
+			(at 86.36 110.49 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+			(at 83.82 109.22 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Datasheet" ""
+			(at 83.82 109.22 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Description" "Capacitor"
+			(at 83.82 109.22 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "LCSC" "C1525"
+			(at 83.82 109.22 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "MPN" "CL05B104KO5NNNC"
+			(at 83.82 109.22 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(pin "1"
+			(uuid "0da79593-cffa-5475-964e-36fb9e3182dd")
+		)
+		(pin "2"
+			(uuid "717e479d-3f25-5146-b30b-8461b7d02b81")
+		)
+		(instances
+			(project "usb-status-lamp"
+				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
+					(reference "C4")
 					(unit 1)
 				)
 			)

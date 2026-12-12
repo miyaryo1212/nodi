@@ -148,8 +148,9 @@ def build():
 
     # ---- WS2812B-2020 ---------------------------------------------------
     symbols.append(symbol(
-        "WS2812B-2020", "D", "WS2812B-2020",
-        "RGB LED with integrated driver, 2.0 x 2.0 mm",
+        "WS2812B-2020", "D", "XL-2020RGBC-WS2812B",
+        "RGB LED with integrated WS2812-type driver, 2.0 x 2.0 mm, "
+        "supply 3.5 to 5.5 V",
         [rect(-7.62, 7.62, 7.62, -7.62)],
         [
             pin("power_in", 0, 10.16, 270, 2.54, "VDD", "4"),
@@ -157,8 +158,8 @@ def build():
             pin("input", -10.16, 0, 0, 2.54, "DIN", "3"),
             pin("output", 10.16, 0, 180, 2.54, "DOUT", "1"),
         ],
-        footprint="LED_SMD:LED_WS2812B-2020_PLCC4_2.0x2.0mm",
-        datasheet="https://www.world-semi.com/ws2812-family/",
+        footprint="usb-status-lamp:LED_XL-2020RGBC_2.0x2.0mm",
+        datasheet="https://www.lcsc.com/product-detail/C5349955.html",
         ref_at=(-7.62, 8.89), value_at=(1.27, -8.89),
     ))
 

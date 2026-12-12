@@ -283,6 +283,12 @@ def build():
     s.net(u2["4"], "right", "D-")
     s.supply(u2["5"], "up", "+5V")
     s.supply(u2["2"], "down", "GND")
+    # bypass for the clamp: on the board it sits right at U2 pin 5
+    c4 = s.place("C", "C4", "100nF", *at(66, 86),
+                 footprint="Capacitor_SMD:C_0402_1005Metric",
+                 fields={"LCSC": "C1525", "MPN": "CL05B104KO5NNNC"})
+    s.supply(c4["1"], "up", "+5V", 1)
+    s.supply(c4["2"], "down", "GND", 1)
 
     # -- MCU -----------------------------------------------------------------
     s.box(*at(76, 44), *at(134, 96))
@@ -344,9 +350,10 @@ def build():
     # -- LED -----------------------------------------------------------------
     s.box(*at(138, 44), *at(184, 96))
     s.text("Status LED", at(139, 47), 1.6)
-    d1 = s.place("WS2812B-2020", "D1", "WS2812B-2020", *at(158, 72),
-                 fields={"LCSC": "C52917434", "MPN": "WS2812B-2020-V6",
-                         "LCSC_alt": "C965555"})
+    # Rated for a supply of up to 5.5 V, the most a USB port may deliver
+    # (the WS2812B-2020 stops at 5.3 V).
+    d1 = s.place("WS2812B-2020", "D1", "XL-2020RGBC-WS2812B", *at(158, 72),
+                 fields={"LCSC": "C5349955", "MPN": "XL-2020RGBC-2812B"})
     s.net(d1["3"], "left", "LED_DIN", 3)
     s.no_connect(d1["1"])   # DOUT: one LED only
     s.supply(d1["2"], "down", "GND")

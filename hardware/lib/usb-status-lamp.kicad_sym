@@ -1362,7 +1362,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "WS2812B-2020"
+		(property "Value" "XL-2020RGBC-WS2812B"
 			(at 1.27 -8.89 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -1373,7 +1373,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "LED_SMD:LED_WS2812B-2020_PLCC4_2.0x2.0mm"
+		(property "Footprint" "usb-status-lamp:LED_XL-2020RGBC_2.0x2.0mm"
 			(at 0 0 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -1384,7 +1384,7 @@
 				)
 			)
 		)
-		(property "Datasheet" "https://www.world-semi.com/ws2812-family/"
+		(property "Datasheet" "https://www.lcsc.com/product-detail/C5349955.html"
 			(at 0 0 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -1395,7 +1395,7 @@
 				)
 			)
 		)
-		(property "Description" "RGB LED with integrated driver, 2.0 x 2.0 mm"
+		(property "Description" "RGB LED with integrated WS2812-type driver, 2.0 x 2.0 mm, supply 3.5 to 5.5 V"
 			(at 0 0 0)
 			(show_name no)
 			(do_not_autoplace no)
