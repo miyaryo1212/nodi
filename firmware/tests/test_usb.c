@@ -518,6 +518,181 @@ static void test_repeated_data_packet_is_ignored(void)
 }
 
 #define FEATURE_VALUE ((HID_REPORT_FEATURE << 8) | REPORT_ID_FEATURE)
+#define ANSI_VALUE ((HID_REPORT_OUTPUT << 8) | REPORT_ID_ANSI)
+#define RGB_VALUE ((HID_REPORT_OUTPUT << 8) | REPORT_ID_RGB)
+
+/* The host did not see the ACK of its data packet and sends the same
+ * packet again (same DATA1). The transfer must still finish: the status
+ * packet stays armed, and whatever the report asked for happens once. */
+static void test_retransmitted_data_packet(void)
+{
+    uint8_t packet[EP0_SIZE];
+    uint8_t ansi[ANSI_REPORT_SIZE] = { REPORT_ID_ANSI, 0x32 };
+    uint8_t unknown[2] = { 0x09, 0x00 };
+    uint8_t feature[FEATURE_REPORT_SIZE] = { REPORT_ID_FEATURE };
+    int toggle;
+
+    /* an Output report, its data packet delivered three times */
+    clear_events();
+    host_setup(0x21, HID_SET_REPORT, ANSI_VALUE, 0, sizeof(ansi));
+    CHECK(host_out(ansi, sizeof(ansi), 1) == ACK);
+    CHECK(usb_events == USB_EVT_WRITE);
+    usb_events = 0;
+    CHECK(host_out(ansi, sizeof(ansi), 1) == ACK);
+    CHECK(host_out(ansi, sizeof(ansi), 1) == ACK);
+    CHECK(usb_events == 0);                 /* taken once               */
+    CHECK(host_in(packet, &toggle) == 0);   /* status: zero length ...  */
+    CHECK(toggle == 1);                     /* ... DATA1                */
+    CHECK(host_in(packet, &toggle) == NAK); /* and only once            */
+    CHECK(usb_rx_ignored == 0);
+
+    /* a report that is ignored is counted once, not once per copy */
+    clear_events();
+    host_setup(0x21, HID_SET_REPORT, (HID_REPORT_OUTPUT << 8) | 0x09, 0,
+               sizeof(unknown));
+    CHECK(host_out(unknown, sizeof(unknown), 1) == ACK);
+    CHECK(host_out(unknown, sizeof(unknown), 1) == ACK);
+    CHECK(usb_rx_ignored == 1);
+    CHECK(host_in(packet, &toggle) == 0);
+    CHECK(host_in(packet, &toggle) == NAK);
+
+    /* the bootloader request: armed by the first copy, fired by the
+     * status stage, exactly once */
+    feature[FEAT_LIMIT] = 128;
+    feature[FEAT_TIMEOUT_L] = 60;
+    feature[FEAT_COMMAND_A] = BOOTLOADER_MAGIC_A;
+    feature[FEAT_COMMAND_B] = BOOTLOADER_MAGIC_B;
+    clear_events();
+    host_setup(0x21, HID_SET_REPORT, FEATURE_VALUE, 0, FEATURE_REPORT_SIZE);
+    CHECK(host_out(feature, FEATURE_REPORT_SIZE, 1) == ACK);
+    CHECK(usb_events == USB_EVT_CONFIG);
+    CHECK(host_out(feature, FEATURE_REPORT_SIZE, 1) == ACK); /* the repeat */
+    CHECK(usb_events == USB_EVT_CONFIG);
+    CHECK(host_in(packet, &toggle) == 0);
+    CHECK(toggle == 1);
+    CHECK(usb_events == (USB_EVT_CONFIG | USB_EVT_BOOTLOADER));
+    usb_events = 0;
+    CHECK(host_in(packet, &toggle) == NAK);
+    CHECK(host_out(feature, FEATURE_REPORT_SIZE, 1) == ACK); /* a late repeat */
+    CHECK(usb_events == 0);
+
+    /* the same for the last packet of a read: a repeated status packet
+     * (zero-length OUT, DATA1) changes nothing */
+    host_setup(0xA1, HID_GET_REPORT, FEATURE_VALUE, 0, FEATURE_REPORT_SIZE);
+    CHECK(host_in(packet, &toggle) == FEATURE_REPORT_SIZE);
+    CHECK(host_out(NULL, 0, 1) == ACK);
+    CHECK(host_out(NULL, 0, 1) == ACK);
+    CHECK(host_in(packet, &toggle) == NAK);
+    /* and the next request works */
+    clear_events();
+    CHECK(write_output(ansi, sizeof(ansi)) == ACK);
+    CHECK(usb_events == USB_EVT_WRITE);
+}
+
+/* SET_REPORT and GET_REPORT must come as what they are: the right
+ * direction, to interface 0, with as much data as announced. */
+static void test_request_validation(void)
+{
+    uint8_t packet[EP0_SIZE];
+    uint8_t buf[64];
+    uint8_t ansi[RGB_REPORT_SIZE] = { REPORT_ID_ANSI, 0x32, 0, 0, 0 };
+    uint8_t feature[FEATURE_REPORT_SIZE] = { REPORT_ID_FEATURE };
+    int toggle;
+
+    /* direction: a "write" request marked device-to-host, and a "read"
+     * request marked host-to-device */
+    clear_events();
+    host_setup(0xA1, HID_SET_REPORT, ANSI_VALUE, 0, ANSI_REPORT_SIZE);
+    CHECK(host_in(packet, &toggle) == STALL);
+    CHECK(control_write(0xA1, HID_SET_IDLE, 0, 0, NULL, 0) == STALL);
+    CHECK(control_read(0x21, HID_GET_REPORT, FEATURE_VALUE, 0,
+                       FEATURE_REPORT_SIZE, buf) == STALL);
+    CHECK(usb_events == 0 && usb_rx_ignored == 0);
+
+    /* interface: there is only number 0 (wIndex, both bytes) */
+    CHECK(control_write(0x21, HID_SET_REPORT, ANSI_VALUE, 1, ansi,
+                        ANSI_REPORT_SIZE) == STALL);
+    CHECK(control_write(0x21, HID_SET_REPORT, ANSI_VALUE, 0x0100, ansi,
+                        ANSI_REPORT_SIZE) == STALL);
+    CHECK(control_write(0x21, HID_SET_REPORT, FEATURE_VALUE, 1, feature,
+                        FEATURE_REPORT_SIZE) == STALL);
+    CHECK(control_read(0xA1, HID_GET_REPORT, FEATURE_VALUE, 1,
+                       FEATURE_REPORT_SIZE, buf) == STALL);
+    CHECK(control_write(0x21, HID_SET_IDLE, 0, 2, NULL, 0) == STALL);
+    CHECK(usb_events == 0 && usb_rx_ignored == 0);
+
+    /* length: fewer bytes than wLength announced. Not processed, counted
+     * (it was meant as an Output report), and refused at the status stage. */
+    clear_events();
+    host_setup(0x21, HID_SET_REPORT, RGB_VALUE, 0, RGB_REPORT_SIZE);
+    ansi[0] = REPORT_ID_RGB;
+    CHECK(host_out(ansi, 2, 1) == ACK);
+    CHECK(usb_events == USB_EVT_IGNORED && usb_rx_ignored == 1);
+    CHECK(host_in(packet, &toggle) == STALL);
+    /* more bytes than announced */
+    clear_events();
+    host_setup(0x21, HID_SET_REPORT, ANSI_VALUE, 0, ANSI_REPORT_SIZE);
+    ansi[0] = REPORT_ID_ANSI;
+    CHECK(host_out(ansi, RGB_REPORT_SIZE, 1) == ACK);
+    CHECK(usb_events == USB_EVT_IGNORED && usb_rx_ignored == 1);
+    CHECK(host_in(packet, &toggle) == STALL);
+    /* the same for the Feature report, which is not counted */
+    clear_events();
+    feature[FEAT_LIMIT] = 5;
+    host_setup(0x21, HID_SET_REPORT, FEATURE_VALUE, 0, FEATURE_REPORT_SIZE);
+    CHECK(host_out(feature, FEATURE_REPORT_MIN, 1) == ACK);
+    CHECK(usb_events == 0 && usb_rx_ignored == 0);
+    CHECK(host_in(packet, &toggle) == STALL);
+    /* a refused transfer does not outlive the next SETUP */
+    CHECK(control_read(0xA1, HID_GET_REPORT, FEATURE_VALUE, 0,
+                       FEATURE_REPORT_SIZE, buf) == FEATURE_REPORT_SIZE);
+
+    /* what must keep working: an ANSI report padded to the length of the
+     * longest Output report (what Windows sends), and a Feature report of
+     * the length it had before the stack figures were added */
+    clear_events();
+    CHECK(control_write(0x21, HID_SET_REPORT, ANSI_VALUE, 0, ansi,
+                        RGB_REPORT_SIZE) == ACK);
+    CHECK(usb_events == USB_EVT_WRITE && usb_rx_mode == REPORT_ID_ANSI &&
+          usb_rx_data[0] == 0x32);
+    clear_events();
+    CHECK(control_write(0x21, HID_SET_REPORT, FEATURE_VALUE, 0, feature,
+                        FEATURE_REPORT_MIN) == ACK);
+    CHECK(usb_events == USB_EVT_CONFIG && usb_rx_limit == 5);
+}
+
+/* Good and bad reports between two visits of the main loop: the firmware
+ * has to know which came last. */
+static void test_arrival_order(void)
+{
+    uint8_t good[ANSI_REPORT_SIZE] = { REPORT_ID_ANSI, 0x02 };
+    uint8_t bad[2] = { 0x09, 0x00 };
+
+    clear_events();
+    usb_rx_ignored_last = 0;
+    CHECK(write_output(good, sizeof(good)) == ACK);
+    CHECK(usb_rx_ignored_last == 0);
+    CHECK(write_output(bad, sizeof(bad)) == ACK);      /* good, then bad */
+    CHECK(usb_events == (USB_EVT_WRITE | USB_EVT_IGNORED));
+    CHECK(usb_rx_ignored == 1 && usb_rx_ignored_last == 1);
+
+    clear_events();
+    CHECK(write_output(bad, sizeof(bad)) == ACK);
+    CHECK(usb_rx_ignored_last == 1);
+    CHECK(write_output(good, sizeof(good)) == ACK);    /* bad, then good */
+    CHECK(usb_events == (USB_EVT_WRITE | USB_EVT_IGNORED));
+    CHECK(usb_rx_ignored == 1 && usb_rx_ignored_last == 0);
+
+    /* an RGB report clears it as well; a Feature report does not touch it */
+    CHECK(write_output(bad, sizeof(bad)) == ACK);
+    uint8_t feature[FEATURE_REPORT_SIZE] = { REPORT_ID_FEATURE };
+    CHECK(control_write(0x21, HID_SET_REPORT, FEATURE_VALUE, 0, feature,
+                        FEATURE_REPORT_SIZE) == ACK);
+    CHECK(usb_rx_ignored_last == 1);
+    uint8_t rgb[RGB_REPORT_SIZE] = { REPORT_ID_RGB, 0x30, 1, 2, 3 };
+    CHECK(write_output(rgb, sizeof(rgb)) == ACK);
+    CHECK(usb_rx_ignored_last == 0);
+}
 
 static void test_feature_report(void)
 {
@@ -775,6 +950,9 @@ int main(void)
     test_padded_reports_are_accepted();
     test_ignored_reports();
     test_repeated_data_packet_is_ignored();
+    test_retransmitted_data_packet();
+    test_request_validation();
+    test_arrival_order();
     test_feature_report();
     test_bootloader_request();
     test_reset_and_suspend();

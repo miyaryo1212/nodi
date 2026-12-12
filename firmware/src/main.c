@@ -117,18 +117,20 @@ static void handle_usb_events(void)
     uint8_t mode;
     uint8_t data[4];
     uint8_t ignored;
+    uint8_t ignored_last;
     uint8_t limit;
     uint16_t timeout;
 
     EA = 0;
     events = usb_events;
     usb_events = 0;
-    mode = usb_rx_mode;
+    mode = (events & USB_EVT_WRITE) ? usb_rx_mode : 0;
     data[0] = usb_rx_data[0];
     data[1] = usb_rx_data[1];
     data[2] = usb_rx_data[2];
     data[3] = usb_rx_data[3];
     ignored = usb_rx_ignored;
+    ignored_last = usb_rx_ignored_last;
     usb_rx_ignored = 0;
     limit = usb_rx_limit;
     timeout = usb_rx_timeout;
@@ -141,18 +143,8 @@ static void handle_usb_events(void)
         lamp_set_limit(limit);
         lamp_set_timeout(timeout);
     }
-    /* Ignored reports first: when a good one arrived in the same batch, it
-     * is the more recent word and clears the "last one was ignored" flag. */
-    if (events & USB_EVT_IGNORED) {
-        lamp_write_ignored(ignored);
-    }
-    if (events & USB_EVT_WRITE) {
-        if (mode == REPORT_ID_ANSI) {
-            lamp_write_ansi(data[0]);
-        } else {
-            lamp_write_rgb(data);
-        }
-    }
+    /* Good and ignored reports in the order they arrived. */
+    lamp_host_batch(mode, data, ignored, ignored_last);
     if (events & USB_EVT_BOOTLOADER) {
         enter_bootloader();
     }

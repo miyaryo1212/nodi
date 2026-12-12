@@ -30,6 +30,14 @@ void lamp_write_rgb(const uint8_t *data);
  * Report ID, or too short). They do not count as a sign of life. */
 void lamp_write_ignored(uint8_t count);
 
+/* Everything the USB side collected since the last call, in the order it
+ * arrived: at most one good report (`mode` = its Report ID and `data` the
+ * bytes after the ID, or mode 0 for none) and `ignored` bad ones.
+ * `ignored_last` tells whether the newest report of the lot was a bad one,
+ * which is what LAMP_FLAG_IGNORED reports. */
+void lamp_host_batch(uint8_t mode, const uint8_t *data, uint8_t ignored,
+                     uint8_t ignored_last);
+
 void lamp_set_limit(uint8_t limit);
 void lamp_set_timeout(uint16_t seconds);
 

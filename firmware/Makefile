@@ -32,9 +32,16 @@ CFLAGS   := -mmcs51 --model-small --std-c11 --opt-code-size \
 LDFLAGS  := -mmcs51 --model-small --code-size $(CODE_SIZE) \
             --xram-size $(XRAM_SIZE) --iram-size 256
 
-.PHONY: all test flash flash-ch55xtool size clean
+PYTHON   ?= python3
 
-all: $(BUILD)/$(TARGET).bin size
+.PHONY: all test timing flash flash-ch55xtool size clean
+
+all: $(BUILD)/$(TARGET).bin size timing
+
+# The LED waveform, worked out from the listing of this very build, against
+# the LED's limits (docs/hardware.md has the table this prints).
+timing: $(BUILD)/$(TARGET).bin
+	@$(PYTHON) tools/ws2812_timing.py $(BUILD)/ws2812.rst
 
 $(BUILD):
 	mkdir -p $@

@@ -24,6 +24,9 @@ extern volatile uint8_t  usb_events;
 extern volatile uint8_t  usb_rx_mode;    /* REPORT_ID_ANSI or REPORT_ID_RGB */
 extern volatile uint8_t  usb_rx_data[4]; /* the bytes after the Report ID   */
 extern volatile uint8_t  usb_rx_ignored; /* how many, since last picked up  */
+extern volatile uint8_t  usb_rx_ignored_last; /* 1 = the newest Output report
+                                            was an ignored one (it came after
+                                            the good one in usb_rx_data)    */
 extern volatile uint8_t  usb_rx_limit;
 extern volatile uint16_t usb_rx_timeout;
 extern volatile uint8_t  usb_suspended;  /* bus idle: host asleep or off    */

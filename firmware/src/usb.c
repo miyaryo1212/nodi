@@ -26,6 +26,7 @@ volatile uint8_t  usb_events;
 volatile uint8_t  usb_rx_mode;
 volatile uint8_t  usb_rx_data[4];
 volatile uint8_t  usb_rx_ignored;
+volatile uint8_t  usb_rx_ignored_last;
 volatile uint8_t  usb_rx_limit;
 volatile uint16_t usb_rx_timeout;
 volatile uint8_t  usb_suspended;
@@ -72,6 +73,7 @@ static uint8_t req_code;
 static uint8_t req_value_l;
 static uint8_t req_value_h;
 static uint8_t req_index_l;
+static uint8_t req_index_h;
 static uint8_t req_length; /* wLength, clamped to 255 */
 
 /* Data still to send in the data stage. */
@@ -254,12 +256,34 @@ static void count_ignored(void)
     if (usb_rx_ignored != 0xFF) {
         usb_rx_ignored++;
     }
+    usb_rx_ignored_last = 1; /* the newest Output report was a bad one */
     usb_events |= USB_EVT_IGNORED;
 }
 
 static uint8_t handle_hid(void)
 {
     uint8_t i;
+
+    /* There is one interface, number 0. */
+    if (req_index_l != 0 || req_index_h != 0) {
+        return 0;
+    }
+    /* Requests that read must be device-to-host, requests that write
+     * host-to-device: bit 7 of bmRequestType. */
+    switch (req_code) {
+    case HID_GET_REPORT:
+    case HID_GET_IDLE:
+    case HID_GET_PROTOCOL:
+        if (!(req_type & 0x80)) {
+            return 0;
+        }
+        break;
+    default:
+        if (req_type & 0x80) {
+            return 0;
+        }
+        break;
+    }
 
     switch (req_code) {
     case HID_GET_REPORT:
@@ -323,6 +347,7 @@ static void on_report(uint8_t n)
         } else if (id == REPORT_ID_ANSI && n >= ANSI_REPORT_SIZE) {
             usb_rx_mode = REPORT_ID_ANSI;
             usb_rx_data[0] = ep0_buf[1];
+            usb_rx_ignored_last = 0;
             usb_events |= USB_EVT_WRITE;
         } else if (id == REPORT_ID_RGB && n >= RGB_REPORT_SIZE) {
             usb_rx_mode = REPORT_ID_RGB;
@@ -330,6 +355,7 @@ static void on_report(uint8_t n)
             usb_rx_data[1] = ep0_buf[2];
             usb_rx_data[2] = ep0_buf[3];
             usb_rx_data[3] = ep0_buf[4];
+            usb_rx_ignored_last = 0;
             usb_events |= USB_EVT_WRITE;
         } else {
             count_ignored();
@@ -367,6 +393,7 @@ static void on_setup(void)
         req_value_l = ep0_buf[2];
         req_value_h = ep0_buf[3];
         req_index_l = ep0_buf[4];
+        req_index_h = ep0_buf[5];
         req_length = ep0_buf[7] ? 0xFF : ep0_buf[6];
 
         if ((req_type & 0x60) == 0x00) {
@@ -435,6 +462,14 @@ static void on_ep0_in(void)
 
 static void on_ep0_out(void)
 {
+    /* A packet whose DATA0/DATA1 toggle is not the expected one is a repeat
+     * of one we already have: the host did not see our ACK and sent it
+     * again. The controller acknowledges it once more; nothing here may
+     * change, whatever stage the transfer is in. In particular the status
+     * packet armed after the first copy must stay armed. */
+    if (!U_TOG_OK) {
+        return;
+    }
     if (ep0_state != EP0_DATA_OUT) {
         /* the status stage of an IN request (or something unexpected) */
         ep0_state = EP0_IDLE;
@@ -442,8 +477,18 @@ static void on_ep0_out(void)
         UEP0_CTRL = UEP_R_RES_ACK | UEP_T_RES_NAK;
         return;
     }
-    if (!U_TOG_OK) {
-        return; /* a repeat of a packet we already have: ignore */
+
+    if (USB_RX_LEN != req_length) {
+        /* Not the amount of data the request announced: a broken transfer.
+         * Refuse it at the status stage, and count it if it was meant to
+         * be an Output report. */
+        if (rx_report_type == HID_REPORT_OUTPUT) {
+            count_ignored();
+        }
+        ep0_state = EP0_IDLE;
+        UEP0_T_LEN = 0;
+        UEP0_CTRL = bUEP_T_TOG | UEP_R_RES_ACK | UEP_T_RES_STALL;
+        return;
     }
 
     on_report(USB_RX_LEN);
@@ -514,6 +559,7 @@ void usb_init(void)
 {
     usb_events = 0;
     usb_rx_ignored = 0;
+    usb_rx_ignored_last = 0;
     usb_suspended = 0;
 
     USB_CTRL = bUC_RESET_SIE | bUC_CLR_ALL; /* hold the controller in reset */

@@ -632,6 +632,62 @@ static void test_ignored_writes(void)
     CHECK(flags() == LAMP_FLAG_BOOT);
 }
 
+/* What the USB side hands over in one go: at most one good report and some
+ * ignored ones, with a note of which came last. */
+static void test_batches(void)
+{
+    uint8_t green[4] = { 0x02, 0, 0, 0 };
+    uint8_t orange[4] = { 0x30, 0xFF, 0x80, 0x00 };
+
+    /* good, then bad: the latest report was an ignored one */
+    lamp_init();
+    lamp_host_batch(REPORT_ID_ANSI, green, 1, 1);
+    CHECK(flags() == LAMP_FLAG_IGNORED);
+    CHECK(feature(FEAT_MODE) == REPORT_ID_ANSI && feature(FEAT_LAST) == 0x02);
+    CHECK(feature(FEAT_IGNORED) == 1);
+
+    /* bad, then good: the good one is the latest, the flag is clear */
+    lamp_init();
+    lamp_host_batch(REPORT_ID_ANSI, green, 1, 0);
+    CHECK(flags() == 0);
+    CHECK(feature(FEAT_MODE) == REPORT_ID_ANSI && feature(FEAT_LAST) == 0x02);
+    CHECK(feature(FEAT_IGNORED) == 1);
+
+    /* the same two orders with an RGB report and several bad ones */
+    lamp_init();
+    lamp_host_batch(REPORT_ID_RGB, orange, 3, 1);
+    CHECK(flags() == LAMP_FLAG_IGNORED);
+    CHECK(feature(FEAT_MODE) == REPORT_ID_RGB && feature(FEAT_R) == 0xFF);
+    CHECK(feature(FEAT_IGNORED) == 3);
+    lamp_host_batch(REPORT_ID_RGB, orange, 2, 0);
+    CHECK(flags() == 0);
+    CHECK(feature(FEAT_IGNORED) == 5);
+
+    /* either way the good report is a sign of life and is shown */
+    lamp_init();
+    seconds(DEFAULT_TIMEOUT_S);
+    CHECK(flags() == (LAMP_FLAG_BOOT | LAMP_FLAG_STALE));
+    lamp_host_batch(REPORT_ID_ANSI, green, 1, 1);
+    CHECK(flags() == LAMP_FLAG_IGNORED);
+    CHECK(light() > 0);
+
+    /* only bad ones: nothing but the count and the flag */
+    lamp_init();
+    lamp_host_batch(0, green, 2, 1);
+    CHECK(flags() == (LAMP_FLAG_BOOT | LAMP_FLAG_IGNORED));
+    CHECK(feature(FEAT_MODE) == 0 && feature(FEAT_IGNORED) == 2);
+    /* only a good one: a stale "last was ignored" note from an earlier
+     * batch must not bring the flag back */
+    lamp_host_batch(REPORT_ID_ANSI, green, 0, 1);
+    CHECK(flags() == 0);
+    CHECK(feature(FEAT_IGNORED) == 2);
+    /* nothing at all */
+    lamp_host_batch(0, green, 0, 0);
+    lamp_host_batch(0, green, 0, 1);
+    CHECK(flags() == 0);
+    CHECK(feature(FEAT_MODE) == REPORT_ID_ANSI);
+}
+
 static void test_boot_times_out_too(void)
 {
     lamp_init();
@@ -760,6 +816,7 @@ int main(void)
     test_timeout();
     test_either_mode_keeps_the_lamp_alive();
     test_ignored_writes();
+    test_batches();
     test_boot_times_out_too();
     test_timeout_setting();
     test_link_reset();

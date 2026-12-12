@@ -163,6 +163,29 @@ void lamp_write_ignored(uint8_t count)
     flags |= LAMP_FLAG_IGNORED;
 }
 
+static void write_good(uint8_t mode, const uint8_t *data)
+{
+    if (mode == REPORT_ID_ANSI) {
+        lamp_write_ansi(data[0]);
+    } else if (mode == REPORT_ID_RGB) {
+        lamp_write_rgb(data);
+    }
+}
+
+void lamp_host_batch(uint8_t mode, const uint8_t *data, uint8_t ignored,
+                     uint8_t ignored_last)
+{
+    if (ignored != 0 && ignored_last) {
+        /* good one first, bad ones after it: "the latest was ignored" */
+        write_good(mode, data);
+        lamp_write_ignored(ignored);
+    } else {
+        /* bad ones first: the good one that followed clears the flag */
+        lamp_write_ignored(ignored);
+        write_good(mode, data);
+    }
+}
+
 void lamp_set_limit(uint8_t value)
 {
     limit = value;
