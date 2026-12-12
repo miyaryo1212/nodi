@@ -332,9 +332,12 @@ def build():
     s.text("Bridge JP1 while plugging in. Not needed for a blank chip,",
            at(77, 122))
     s.text("nor after `usb-status-lamp bootloader`.", at(77, 124))
-    r1 = s.place("R", "R1", "10k", *at(98, 112),
+    # 4.7k, not the 10k often seen: against the host's 15k pull-down on D+
+    # it has to lift the pin above the CH552's input-high level (1.9 V)
+    # with V33 at its minimum; 10k only reaches 1.88 V there.
+    r1 = s.place("R", "R1", "4.7k", *at(98, 112),
                  footprint="Resistor_SMD:R_0402_1005Metric",
-                 fields={"LCSC": "C25744", "MPN": "0402WGF1002TCE"})
+                 fields={"LCSC": "C25900", "MPN": "0402WGF4701TCE"})
     s.net(r1["1"], "up", "D+", 1)
     jp1 = s.place("BootPads", "JP1", "BOOT", *at(110, 117),
                   ref_at=(-2 * G, 2 * G), value_at=(-2 * G, -2 * G),
