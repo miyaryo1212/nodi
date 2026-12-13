@@ -1,0 +1,123 @@
+(footprint "LED_XL-2020RGBC_2.0x2.0mm"
+	(version 20260206)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(layer "F.Cu")
+	(descr "XINGLIGHT XL-2020RGBC-WS2812B, RGB LED with driver, 2.0 x 2.0 x 0.65 mm. Land pattern from the datasheet (0.85 x 0.75 mm pads, 0.5 mm apart both ways). Drawn as the datasheet's top view: DI top left, GND top right, VDD bottom left, DO bottom right.")
+	(tags "LED RGB WS2812 2020")
+	(property "Reference" "REF**"
+		(at 0 -1.9 0)
+		(layer "F.SilkS")
+		(uuid "a3468171-3ea8-411f-82e3-540a2d0d3df2")
+		(effects
+			(font
+				(size 0.8 0.8)
+				(thickness 0.12)
+			)
+		)
+	)
+	(property "Value" "LED_XL-2020RGBC_2.0x2.0mm"
+		(at 0 1.9 0)
+		(layer "F.Fab")
+		(uuid "cbf4ede1-f372-4649-b5c5-97229fac8004")
+		(effects
+			(font
+				(size 0.4 0.4)
+				(thickness 0.06)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "6c50f429-4edb-4899-a4c8-b995c5a249e4")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "ab6659f9-a80c-4028-9a76-975d708b4912")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(attr smd)
+	(duplicate_pad_numbers_are_jumpers no)
+	(fp_rect
+		(start -1.35 -1.25)
+		(end 1.35 1.25)
+		(stroke
+			(width 0.05)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.CrtYd")
+		(uuid "47f26476-d0fa-405d-9827-a1525c71bde0")
+	)
+	(fp_rect
+		(start -1 -1)
+		(end 1 1)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "45198e1d-aff9-4913-9bc7-972492999d10")
+	)
+	(fp_circle
+		(center 0.45 0.45)
+		(end 0.6 0.45)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "fe541eb6-0066-43dc-8783-0d20accaf75b")
+	)
+	(fp_text user "${REFERENCE}"
+		(at 0 -0.3 0)
+		(layer "F.Fab")
+		(uuid "e9948ce2-c023-4bac-a053-b61af6d28679")
+		(effects
+			(font
+				(size 0.4 0.4)
+				(thickness 0.06)
+			)
+		)
+	)
+	(pad "1" smd rect
+		(at 0.675 0.625)
+		(size 0.85 0.75)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "fd43aafc-a09f-4a1b-88de-5a3f1cb44abf")
+	)
+	(pad "2" smd rect
+		(at 0.675 -0.625)
+		(size 0.85 0.75)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "b249dc55-e568-4f0a-a7e6-37b9a0661949")
+	)
+	(pad "3" smd rect
+		(at -0.675 -0.625)
+		(size 0.85 0.75)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "68d31929-2c18-4b88-9bf3-ceb00500ce87")
+	)
+	(pad "4" smd rect
+		(at -0.675 0.625)
+		(size 0.85 0.75)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "18ba27e3-b3bc-4342-a02f-82a90d085463")
+	)
+	(embedded_fonts no)
+)
