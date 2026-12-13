@@ -443,9 +443,13 @@ def route(b):
     b.track("GND", [(10.5, contact_end), (10.5, 10.3)], 0.5)
     b.via("GND", 10.5, 9.2)
     b.via("GND", 10.5, 10.3)
-    # U2: the via as close to pin 2 as it goes (it touches the pad)
-    b.track("GND", [(8.6, 12.95), (8.6, 13.9625)], W_GND)
+    # U2: two vias in line above pin 2, on a stub as wide as fits. The first
+    # touches the pad; the second is 0.8 mm further up, the least that the
+    # 0.5 mm hole-to-hole rule allows. There is no room beside the pad
+    # (0.35 mm to the pads of pins 1 and 3) nor under the body (+5V via).
+    b.track("GND", [(8.6, 12.15), (8.6, 13.9625)], 0.5)
     b.via("GND", 8.6, 12.95)
+    b.via("GND", 8.6, 12.15)
     b.track("GND", [(8.6, 18.56), (7.8, 18.56)], 0.25)         # C4
     b.via("GND", 7.8, 18.56)
     b.track("GND", [(4.46, 13.9), (5.47, 13.9)], 0.25)         # C1, C2
