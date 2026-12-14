@@ -3,7 +3,7 @@
 	(generator "pcbnew")
 	(generator_version "10.0")
 	(general
-		(thickness 2)
+		(thickness 1.6)
 		(legacy_teardrops no)
 	)
 	(paper "A4")
@@ -11,7 +11,7 @@
 		(title "usb-status-lamp")
 		(date "2026-12-13")
 		(rev "0.1")
-		(comment 1 "2 layers, 2.0 mm, ENIG. License: CERN-OHL-P-2.0")
+		(comment 1 "2 layers, 1.6 mm, ENIG. License: CERN-OHL-P-2.0")
 	)
 	(layers
 		(0 "F.Cu" signal)
@@ -2018,11 +2018,11 @@
 			)
 		)
 	)
-	(footprint "usb-status-lamp:USB_A_Plug_PCB_Edge_2.0mm"
+	(footprint "usb-status-lamp:USB_A_Plug_PCB_Edge_1.6mm"
 		(layer "F.Cu")
 		(uuid "de2ba0d7-fd74-4de1-b4c2-d386eca42497")
 		(at 107 80)
-		(descr "USB 2.0 type A plug made of the board itself. Origin: centre of the tip edge; the tip points up (-Y). Needs a 2.0 mm board, 12.0 mm wide and at least 12 mm long at the plug, hard gold or ENIG. Contact centres at -3.5 / -1.0 / +1.0 / +3.5 mm; the power contacts are 1 mm longer so that they mate first.")
+		(descr "USB 2.0 type A plug made of the board itself. Origin: centre of the tip edge; the tip points up (-Y). Needs a 1.6 mm board with a plate of about 0.6 mm under the plug (2.2 mm in all, like a real plug), 12.0 mm wide and at least 12 mm long at the plug, hard gold or ENIG. Contact centres at -3.5 / -1.0 / +1.0 / +3.5 mm; the power contacts are 1 mm longer so that they mate first.")
 		(tags "USB A plug PCB edge")
 		(property "Reference" "J1"
 			(at 0 10 0)
@@ -2058,7 +2058,7 @@
 				)
 			)
 		)
-		(property "Description" "USB 2.0 type A plug formed by the edge of a 2.0 mm board"
+		(property "Description" "USB 2.0 type A plug formed by the edge of a 1.6 mm board (with a shim under it)"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -2346,7 +2346,7 @@
 			)
 		)
 	)
-	(gr_text "2.0 mm FR-4, ENIG"
+	(gr_text "1.6 mm FR-4, ENIG"
 		(at 107 102.2 0)
 		(layer "Cmts.User")
 		(uuid "9a08ae43-4bae-4059-8ba0-5269e8285395")

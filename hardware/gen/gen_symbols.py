@@ -116,7 +116,7 @@ def build():
     # ---- USB-A plug made of the board edge ------------------------------
     symbols.append(symbol(
         "USB_A_Plug_PCB", "J", "USB_A_Plug",
-        "USB 2.0 type A plug formed by the edge of a 2.0 mm board",
+        "USB 2.0 type A plug formed by the edge of a 1.6 mm board (with a shim under it)",
         [rect(-7.62, 6.35, 5.08, -6.35)],
         [
             pin("passive", 7.62, 3.81, 180, 2.54, "VBUS", "1"),
@@ -124,7 +124,7 @@ def build():
             pin("passive", 7.62, -1.27, 180, 2.54, "D+", "3"),
             pin("passive", 7.62, -3.81, 180, 2.54, "GND", "4"),
         ],
-        footprint="usb-status-lamp:USB_A_Plug_PCB_Edge_2.0mm", in_bom=False,
+        footprint="usb-status-lamp:USB_A_Plug_PCB_Edge_1.6mm", in_bom=False,
         ref_at=(-7.62, 7.62), value_at=(-7.62, -7.62),
     ))
 

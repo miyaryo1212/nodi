@@ -8,10 +8,22 @@
 //           behind the front wall, so pulling the case pulls the board.
 //   lid   - roof. Print it upside down (roof on the bed): the window is
 //           then the first layers.
-//   shim  - optional plate under the board for sockets where the 2.0 mm
-//           board sits loose. Set shim_t (0.2 .. 0.4), print it flat,
-//           and stick it under the board with thin double-sided tape.
-//           The tray gets deeper by the same amount.
+//   shim  - plate under the board. Not optional: the board is 1.6 mm,
+//           and a USB-A plug is about 2.2 mm from the outside of its
+//           shell to the face of its contacts (2.235 nominal). A bare
+//           1.6 mm board sits loose in the socket and its contacts may
+//           not touch; the shim makes up the difference. Print it flat
+//           and stick it under the board with thin double-sided tape
+//           (tape_t). The tray is deeper by shim_t + tape_t.
+//
+// Fit of the plug = pcb_t + tape_t + shim_t, aimed at 2.2 .. 2.3 mm.
+// The board comes 1.44 .. 1.76 mm thick (1.6 mm +-10 %), and the printed
+// shim is only as exact as the printer's first layer (+-0.05 mm or
+// worse), so the thickness of the printed shim now directly sets how the
+// plug fits. To tune it: measure the board at the plug and the printed
+// shim with calipers, stick them together and measure again. Too loose
+// (contacts flicker, plug wobbles): a thicker shim_t; too tight: a
+// thinner one. Change shim_t in steps of one layer, reprint shim and tray.
 //
 // Board frame, as in hardware/gen/gen_pcb.py: x across, y from the tip of
 // the plug to the back, z up from the underside of the board.
@@ -39,15 +51,17 @@ fit = 0.15;
 lap_fit = 0.1;
 // height of the ridges that click the lid onto the tray, 0 = none
 snap_h = 0.25;
-// plate under the board, 0 = none
-shim_t = 0; // [0:0.05:0.6]
+// plate under the board, sets the plug thickness (see the top); 0.6 = 3 layers of 0.2
+shim_t = 0.6; // [0.2:0.05:1.0]
+// double-sided tape between shim and board
+tape_t = 0.1; // [0:0.01:0.2]
 
 /* [Board: keep in step with hardware/gen/gen_pcb.py] */
 tongue_w = 12.0;
 tongue_l = 13.0;
 body_w = 14.0;
 body_l = 8.0;
-pcb_t = 2.0;
+pcb_t = 1.6;
 // rounding of the two back corners
 rear_round = 1.0;
 // inside corner where plug and body meet (left by the milling bit)
@@ -75,7 +89,8 @@ $fn = 48;
 eps = 0.01;
 board_l = tongue_l + body_l;
 x0 = (body_w - tongue_w) / 2;           // left edge of the plug
-board_top = shim_t + pcb_t;             // z of the component side
+board_z = shim_t + tape_t;              // z of the underside of the board
+board_top = board_z + pcb_t;            // z of the component side
 z_split = board_top;                    // where tray and lid meet
 z_roof = board_top + parts_h + parts_gap;   // underside of the roof
 lap_w = wall / 2;                       // each half of the joint
@@ -109,7 +124,7 @@ module shell_2d() {
             translate([x, y]) circle(corner_r);
 }
 
-// the space the board (or shim) needs, with clearance
+// the space the board and shim need, with clearance
 module board_space_2d() {
     offset(delta = fit) board_2d();
 }
@@ -218,7 +233,7 @@ module shim() {
 // ---- stand-ins, for looking only ----------------------------------------------
 
 module board_dummy() {
-    color("darkgreen") translate([0, 0, shim_t]) linear_extrude(pcb_t) board_2d();
+    color("darkgreen") translate([0, 0, board_z]) linear_extrude(pcb_t) board_2d();
     color("gold") for (x = [3.5, 10.5])
         translate([x - 0.75, 1, board_top]) cube([1.5, 7.5, 0.03]);
     color("gold") for (x = [6, 8])
@@ -242,15 +257,15 @@ if (part == "tray") {
 } else if (part == "lid") {
     lid_for_printing();
 } else if (part == "shim") {
-    if (shim_t > 0) shim();
+    shim();
 } else if (part == "print") {
     translate([0, 0, floor_t]) tray();
     translate([2 * out_x1 + 3, 0, 0]) lid_for_printing();
-    if (shim_t > 0) translate([-(body_w + 6), 0, 0]) shim();
+    translate([-(body_w + 6), 0, 0]) shim();
 } else if (part == "assembly") {
     color("lightblue", 0.5) tray();
     color("lightblue", 0.35) lid();
-    if (shim_t > 0) color("orange") shim();
+    color("orange") shim();
     board_dummy();
 } else if (part == "section") {
     // cut along the plug, through the LED
@@ -258,7 +273,7 @@ if (part == "tray") {
         union() {
             color("lightblue") tray();
             color("skyblue") lid();
-            if (shim_t > 0) color("orange") shim();
+            color("orange") shim();
             board_dummy();
         }
         translate([led_x, -5, -5]) cube([40, 60, 20]);

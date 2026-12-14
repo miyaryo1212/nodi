@@ -40,7 +40,7 @@ TIP_CHAMFER = 0.5
 SHOULDER_FILLET = 0.5   # inside corner; a 1 mm milling bit cannot do less
 FRONT_ROUND = 0.3
 REAR_ROUND = 1.0
-THICKNESS = 2.0
+THICKNESS = 1.6
 
 X0 = (BODY_W - TONGUE_W) / 2    # left edge of the plug
 X1 = X0 + TONGUE_W              # right edge of the plug
@@ -494,7 +494,7 @@ def main(netlist_path, out_path):
            mirrored=True)
     b.text("v0.1  CERN-OHL-P", CX, 17.0, pcbnew.B_SilkS, 0.8, 0.12,
            mirrored=True)
-    b.text("2.0 mm FR-4, ENIG", CX, 22.2, pcbnew.Cmts_User, 0.8, 0.12)
+    b.text("1.6 mm FR-4, ENIG", CX, 22.2, pcbnew.Cmts_User, 0.8, 0.12)
     b.text("plug contacts: no solder paste", CX, -1.2, pcbnew.Cmts_User,
            0.8, 0.12)
 
