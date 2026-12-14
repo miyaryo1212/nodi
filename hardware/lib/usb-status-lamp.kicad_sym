@@ -1220,7 +1220,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "usb-status-lamp:USB_A_Plug_PCB_Edge_2.0mm"
+		(property "Footprint" "usb-status-lamp:USB_A_Plug_PCB_Edge_1.6mm"
 			(at 0 0 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -1242,7 +1242,7 @@
 				)
 			)
 		)
-		(property "Description" "USB 2.0 type A plug formed by the edge of a 2.0 mm board"
+		(property "Description" "USB 2.0 type A plug formed by the edge of a 1.6 mm board (with a shim under it)"
 			(at 0 0 0)
 			(show_name no)
 			(do_not_autoplace no)
