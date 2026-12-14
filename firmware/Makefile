@@ -1,6 +1,6 @@
-# usb-status-lamp firmware (CH552E, SDCC)
+# Nodi firmware (CH552E, SDCC)
 #
-#   make            build build/usb-status-lamp.{ihx,hex,bin}
+#   make            build build/nodi.{ihx,hex,bin}
 #   make test       run the host-side unit tests (needs a C compiler)
 #   make flash      write it with wchisp (device must be in the bootloader)
 #   make flash-ch55xtool    the same with ch55xtool
@@ -8,7 +8,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-TARGET   := usb-status-lamp
+TARGET   := nodi
 F_CPU    := 16000000
 
 # CH552: 16 KB flash of which the top 2 KB is the bootloader; 1 KB xRAM.

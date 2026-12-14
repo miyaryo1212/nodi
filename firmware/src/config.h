@@ -19,8 +19,8 @@
 #define USB_VID            0x1209
 #define USB_PID            0x0001
 #define USB_BCD_DEVICE     0x0030 /* firmware 0.3.0 */
-#define USB_STR_MANUFACTURER "usb-status-lamp"
-#define USB_STR_PRODUCT      "USB Status Lamp"
+#define USB_STR_MANUFACTURER "nodi"
+#define USB_STR_PRODUCT      "Nodi"
 #define USB_MAX_POWER_MA   100
 
 

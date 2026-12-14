@@ -40,11 +40,11 @@
   },
   "boards": [],
   "libraries": {
-    "pinned_footprint_libs": ["usb-status-lamp"],
-    "pinned_symbol_libs": ["usb-status-lamp"]
+    "pinned_footprint_libs": ["nodi"],
+    "pinned_symbol_libs": ["nodi"]
   },
   "meta": {
-    "filename": "usb-status-lamp.kicad_pro",
+    "filename": "nodi.kicad_pro",
     "version": 3
   },
   "net_settings": {

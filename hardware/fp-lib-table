@@ -1,4 +1,4 @@
 (fp_lib_table
   (version 7)
-  (lib (name "usb-status-lamp")(type "KiCad")(uri "${KIPRJMOD}/lib/usb-status-lamp.pretty")(options "")(descr "Footprints of the usb-status-lamp project"))
+  (lib (name "nodi")(type "KiCad")(uri "${KIPRJMOD}/lib/nodi.pretty")(options "")(descr "Footprints of the Nodi project"))
 )

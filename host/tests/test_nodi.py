@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Tests for host/usb_status_lamp.py. No hardware needed.
+"""Tests for host/nodi.py. No hardware needed.
 
     python3 -m unittest discover -s host/tests -v
 """
@@ -17,7 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.dirname(HERE))
 
-import usb_status_lamp as usl  # noqa: E402
+import nodi  # noqa: E402
 
 
 class FakeLampDevice:
@@ -27,11 +27,11 @@ class FakeLampDevice:
     PALETTE = {0: (0, 0, 0), 1: (255, 0, 0), 2: (0, 255, 0), 4: (0, 0, 255)}
 
     def __init__(self):
-        self.protocol = usl.PROTOCOL_VERSION
+        self.protocol = nodi.PROTOCOL_VERSION
         self.mode = 0
         self.last = 0
         self.rgb = (0, 0, 0)
-        self.flags = usl.FLAG_BOOT
+        self.flags = nodi.FLAG_BOOT
         self.ignored = 0
         self.limit = 128
         self.timeout = 60
@@ -47,26 +47,26 @@ class FakeLampDevice:
             raise OSError(19, "No such device")
         report = bytes(report)
         self.writes.append(report)
-        if report[0] == usl.REPORT_ID_ANSI and len(report) >= usl.ANSI_REPORT_SIZE:
+        if report[0] == nodi.REPORT_ID_ANSI and len(report) >= nodi.ANSI_REPORT_SIZE:
             self.mode, self.last = report[0], report[1]
             self.rgb = self.PALETTE.get(report[1] & 0x0F, (9, 9, 9))
             self.flags = 0
-        elif report[0] == usl.REPORT_ID_RGB and len(report) >= usl.RGB_REPORT_SIZE:
+        elif report[0] == nodi.REPORT_ID_RGB and len(report) >= nodi.RGB_REPORT_SIZE:
             self.mode, self.last = report[0], report[1] & 0xF0
             self.rgb = tuple(report[2:5])
             self.flags = 0
         else:
             self.ignored = min(255, self.ignored + 1)
-            self.flags |= usl.FLAG_IGNORED
+            self.flags |= nodi.FLAG_IGNORED
 
     def get_feature(self, report_id, length):
         if self.unplugged:
             raise OSError(19, "No such device")
-        if report_id != usl.REPORT_ID_FEATURE:
+        if report_id != nodi.REPORT_ID_FEATURE:
             raise OSError(32, "Broken pipe")  # the device answers STALL
         report = bytes(
             [
-                usl.REPORT_ID_FEATURE,
+                nodi.REPORT_ID_FEATURE,
                 self.protocol,
                 self.flags,
                 self.ignored,
@@ -89,11 +89,11 @@ class FakeLampDevice:
     def set_feature(self, report):
         if self.unplugged:
             raise OSError(19, "No such device")
-        assert usl.FEATURE_REPORT_MIN <= len(report) <= usl.FEATURE_REPORT_SIZE
-        assert report[usl.FEAT_ID] == usl.REPORT_ID_FEATURE
-        self.limit = report[usl.FEAT_LIMIT]
-        self.timeout = report[usl.FEAT_TIMEOUT_L] | (report[usl.FEAT_TIMEOUT_H] << 8)
-        if (report[usl.FEAT_COMMAND_A], report[usl.FEAT_COMMAND_B]) == usl.BOOTLOADER_MAGIC:
+        assert nodi.FEATURE_REPORT_MIN <= len(report) <= nodi.FEATURE_REPORT_SIZE
+        assert report[nodi.FEAT_ID] == nodi.REPORT_ID_FEATURE
+        self.limit = report[nodi.FEAT_LIMIT]
+        self.timeout = report[nodi.FEAT_TIMEOUT_L] | (report[nodi.FEAT_TIMEOUT_H] << 8)
+        if (report[nodi.FEAT_COMMAND_A], report[nodi.FEAT_COMMAND_B]) == nodi.BOOTLOADER_MAGIC:
             self.bootloader = True
 
     def close(self):
@@ -110,7 +110,7 @@ def quiet(function, *args, **kwargs):
 
 def report(text):
     """The Output report for a `set` line, as hex."""
-    return usl.parse_light(text).report().hex()
+    return nodi.parse_light(text).report().hex()
 
 
 class ReportBytesTest(unittest.TestCase):
@@ -118,12 +118,12 @@ class ReportBytesTest(unittest.TestCase):
 
     def test_ansi_example(self):
         # 0x32 = steady, max brightness, green (ANSI 2)
-        light = usl.Light(color=2, pattern=0, brightness=3)
+        light = nodi.Light(color=2, pattern=0, brightness=3)
         self.assertEqual(light.report(), bytes([0x01, 0x32]))
 
     def test_rgb_example(self):
         # 30 FF 80 00 = steady, max brightness, orange
-        light = usl.Light(rgb=(0xFF, 0x80, 0x00), pattern=0, brightness=3)
+        light = nodi.Light(rgb=(0xFF, 0x80, 0x00), pattern=0, brightness=3)
         self.assertEqual(light.report(), bytes([0x02, 0x30, 0xFF, 0x80, 0x00]))
 
     def test_every_ansi_byte(self):
@@ -131,10 +131,10 @@ class ReportBytesTest(unittest.TestCase):
         for pattern in range(4):
             for brightness in range(4):
                 for color in range(16):
-                    data = usl.Light(color=color, pattern=pattern,
+                    data = nodi.Light(color=color, pattern=pattern,
                                      brightness=brightness).report()
-                    self.assertEqual(len(data), usl.ANSI_REPORT_SIZE)
-                    self.assertEqual(data[0], usl.REPORT_ID_ANSI)
+                    self.assertEqual(len(data), nodi.ANSI_REPORT_SIZE)
+                    self.assertEqual(data[0], nodi.REPORT_ID_ANSI)
                     self.assertEqual(data[1] >> 6, pattern)
                     self.assertEqual((data[1] >> 4) & 3, brightness)
                     self.assertEqual(data[1] & 0x0F, color)
@@ -144,24 +144,24 @@ class ReportBytesTest(unittest.TestCase):
     def test_rgb_control_byte(self):
         for pattern in range(4):
             for brightness in range(4):
-                data = usl.Light(rgb=(1, 2, 3), pattern=pattern,
+                data = nodi.Light(rgb=(1, 2, 3), pattern=pattern,
                                  brightness=brightness).report()
-                self.assertEqual(len(data), usl.RGB_REPORT_SIZE)
-                self.assertEqual(data[0], usl.REPORT_ID_RGB)
+                self.assertEqual(len(data), nodi.RGB_REPORT_SIZE)
+                self.assertEqual(data[0], nodi.REPORT_ID_RGB)
                 self.assertEqual(data[1], (pattern << 6) | (brightness << 4))
                 self.assertEqual(data[1] & 0x0F, 0)  # reserved bits are 0
                 self.assertEqual(data[2:], bytes([1, 2, 3]))
 
     def test_field_order(self):
-        self.assertEqual(usl.PATTERNS, ("solid", "blink", "double", "breathe"))
-        self.assertEqual(usl.BRIGHTNESS, ("standard", "low", "high", "max"))
-        self.assertEqual(usl.BRIGHTNESS_PERCENT, (25, 10, 50, 100))
+        self.assertEqual(nodi.PATTERNS, ("solid", "blink", "double", "breathe"))
+        self.assertEqual(nodi.BRIGHTNESS, ("standard", "low", "high", "max"))
+        self.assertEqual(nodi.BRIGHTNESS_PERCENT, (25, 10, 50, 100))
 
     def test_light_needs_exactly_one_colour(self):
         with self.assertRaises(ValueError):
-            usl.Light()
+            nodi.Light()
         with self.assertRaises(ValueError):
-            usl.Light(color=1, rgb=(1, 2, 3))
+            nodi.Light(color=1, rgb=(1, 2, 3))
 
 
 class SetTextTest(unittest.TestCase):
@@ -181,11 +181,11 @@ class SetTextTest(unittest.TestCase):
         self.assertEqual(report("attention"), "0143")     # yellow, slow blink
         self.assertEqual(report("busy"), "01c4")          # blue, breathing
         self.assertEqual(report("standby"), "01c2")       # green, breathing
-        self.assertEqual(len(usl.PRESETS), 9)
-        for name in usl.PRESETS:
-            self.assertEqual(usl.preset_light(name).preset(), name)
+        self.assertEqual(len(nodi.PRESETS), 9)
+        for name in nodi.PRESETS:
+            self.assertEqual(nodi.preset_light(name).preset(), name)
         # no two presets are the same light
-        lights = [usl.preset_light(name).report() for name in usl.PRESETS]
+        lights = [nodi.preset_light(name).report() for name in nodi.PRESETS]
         self.assertEqual(len(set(lights)), len(lights))
 
     def test_preset_with_overrides(self):
@@ -195,7 +195,7 @@ class SetTextTest(unittest.TestCase):
         self.assertEqual(report(" OK \n"), "0102")
 
     def test_ansi_by_number_and_name(self):
-        for number, name in enumerate(usl.ANSI_COLORS):
+        for number, name in enumerate(nodi.ANSI_COLORS):
             expected = "01%02x" % number
             self.assertEqual(report("ansi %d" % number), expected)
             self.assertEqual(report("ansi 0x%x" % number), expected)
@@ -212,17 +212,17 @@ class SetTextTest(unittest.TestCase):
         self.assertEqual(report("ansi 15 -p 3 -b 3"), "01ff")
         for text in ["ansi 16", "ansi -1", "ansi", "ansi 1 2", "ansi mauve",
                      "ansi 1.5"]:
-            with self.assertRaises(usl.LampError, msg=text):
-                usl.parse_light(text)
+            with self.assertRaises(nodi.LampError, msg=text):
+                nodi.parse_light(text)
 
     def test_patterns_and_brightness(self):
-        for value, name in enumerate(usl.PATTERNS):
+        for value, name in enumerate(nodi.PATTERNS):
             expected = "01%02x" % ((value << 6) | 1)
             self.assertEqual(report("ansi 1 --pattern %s" % name), expected)
             self.assertEqual(report("ansi 1 -p %d" % value), expected)
             self.assertEqual(report("ansi 1 %s" % name), expected)
             self.assertEqual(report("ansi 1 --pattern=%s" % name.upper()), expected)
-        for value, name in enumerate(usl.BRIGHTNESS):
+        for value, name in enumerate(nodi.BRIGHTNESS):
             expected = "01%02x" % ((value << 4) | 1)
             self.assertEqual(report("ansi 1 --brightness %s" % name), expected)
             self.assertEqual(report("ansi 1 -b %d" % value), expected)
@@ -234,8 +234,8 @@ class SetTextTest(unittest.TestCase):
                      "ansi 1 --pattern -1", "ansi 1 blink double",
                      "ansi 1 low high", "ansi 1 blink --pattern solid",
                      "ok --colour red"]:
-            with self.assertRaises(usl.LampError, msg=text):
-                usl.parse_light(text)
+            with self.assertRaises(nodi.LampError, msg=text):
+                nodi.parse_light(text)
 
     def test_rgb(self):
         self.assertEqual(report("rgb FF8000"), "0200ff8000")
@@ -253,36 +253,36 @@ class SetTextTest(unittest.TestCase):
         for text in ["rgb", "rgb FF80", "rgb FF800000", "rgb GG8000",
                      "rgb 256,0,0", "rgb -1,0,0", "rgb 1,2", "rgb 1,2,3,4",
                      "rgb red"]:
-            with self.assertRaises(usl.LampError, msg=text):
-                usl.parse_light(text)
+            with self.assertRaises(nodi.LampError, msg=text):
+                nodi.parse_light(text)
 
     def test_rejects(self):
         for text in ["", "   ", "mauve", "ok now", "ok error", "4", "0x32",
                      "ok 'unterminated"]:
-            with self.assertRaises(usl.LampError, msg=text):
-                usl.parse_light(text)
+            with self.assertRaises(nodi.LampError, msg=text):
+                nodi.parse_light(text)
 
     def test_describe(self):
-        self.assertEqual(usl.parse_light("ok").describe(),
+        self.assertEqual(nodi.parse_light("ok").describe(),
                          "ok: ansi green (2), solid, standard")
-        self.assertEqual(usl.parse_light("critical").describe(),
+        self.assertEqual(nodi.parse_light("critical").describe(),
                          "critical: ansi red (1), double, max")
-        self.assertEqual(usl.parse_light("ansi 9 blink low").describe(),
+        self.assertEqual(nodi.parse_light("ansi 9 blink low").describe(),
                          "ansi bright-red (9), blink, low")
-        self.assertEqual(usl.parse_light("rgb FF8000 --pattern double").describe(),
+        self.assertEqual(nodi.parse_light("rgb FF8000 --pattern double").describe(),
                          "rgb ff8000, double, standard")
 
     def test_names_do_not_collide(self):
-        words = (list(usl.PRESETS) + list(usl.ANSI_COLORS) + list(usl.PATTERNS)
-                 + list(usl.BRIGHTNESS) + ["ansi", "rgb"])
-        clash = set(usl.PRESETS) & (set(usl.ANSI_COLORS) | set(usl.ANSI_ALIASES))
+        words = (list(nodi.PRESETS) + list(nodi.ANSI_COLORS) + list(nodi.PATTERNS)
+                 + list(nodi.BRIGHTNESS) + ["ansi", "rgb"])
+        clash = set(nodi.PRESETS) & (set(nodi.ANSI_COLORS) | set(nodi.ANSI_ALIASES))
         self.assertEqual(clash, {"off"})  # and it means the same thing
         self.assertEqual(report("off"), report("ansi off"))
         others = [w for w in words if w != "off"]
         self.assertEqual(len(set(others)), len(others))
-        for word in list(usl.PATTERNS) + list(usl.BRIGHTNESS) + ["ansi", "rgb"]:
-            self.assertNotIn(word, usl.PRESETS)
-            self.assertNotIn(word, usl.ANSI_COLORS)
+        for word in list(nodi.PATTERNS) + list(nodi.BRIGHTNESS) + ["ansi", "rgb"]:
+            self.assertNotIn(word, nodi.PRESETS)
+            self.assertNotIn(word, nodi.ANSI_COLORS)
 
 
 class FirmwareAgreementTest(unittest.TestCase):
@@ -314,76 +314,81 @@ class FirmwareAgreementTest(unittest.TestCase):
                     "FEAT_TIMEOUT_L", "FEAT_TIMEOUT_H", "FEAT_COMMAND_A",
                     "FEAT_COMMAND_B", "FEAT_STACK_USED", "FEAT_STACK_TOTAL",
                     "FEATURE_REPORT_MIN"]:
-            self.assertEqual(protocol[key], getattr(usl, key), key)
-        self.assertEqual(protocol["LAMP_FLAG_STALE"], usl.FLAG_STALE)
-        self.assertEqual(protocol["LAMP_FLAG_BOOT"], usl.FLAG_BOOT)
-        self.assertEqual(protocol["LAMP_FLAG_IGNORED"], usl.FLAG_IGNORED)
-        self.assertEqual(protocol["LAMP_FLAG_STACK_LOW"], usl.FLAG_STACK_LOW)
+            self.assertEqual(protocol[key], getattr(nodi, key), key)
+        self.assertEqual(protocol["LAMP_FLAG_STALE"], nodi.FLAG_STALE)
+        self.assertEqual(protocol["LAMP_FLAG_BOOT"], nodi.FLAG_BOOT)
+        self.assertEqual(protocol["LAMP_FLAG_IGNORED"], nodi.FLAG_IGNORED)
+        self.assertEqual(protocol["LAMP_FLAG_STACK_LOW"], nodi.FLAG_STACK_LOW)
         self.assertEqual(
             (protocol["BOOTLOADER_MAGIC_A"], protocol["BOOTLOADER_MAGIC_B"]),
-            usl.BOOTLOADER_MAGIC,
+            nodi.BOOTLOADER_MAGIC,
         )
 
     def test_patterns_and_brightness(self):
         protocol = self.defines("protocol.h")
-        for value, name in enumerate(usl.PATTERNS):
+        for value, name in enumerate(nodi.PATTERNS):
             self.assertEqual(protocol["PATTERN_" + name.upper()], value, name)
-        for value, name in enumerate(usl.BRIGHTNESS):
+        for value, name in enumerate(nodi.BRIGHTNESS):
             self.assertEqual(protocol["BRIGHTNESS_" + name.upper()], value, name)
         # the shares in config.h are (n + 1) / 256, in field order
         shares = re.search(r"#define\s+BRIGHTNESS_SHARES\s+\{([^}]*)\}",
                            self.read("config.h")).group(1)
         percent = [round((int(n) + 1) * 100 / 256) for n in shares.split(",")]
-        self.assertEqual(tuple(percent), usl.BRIGHTNESS_PERCENT)
+        self.assertEqual(tuple(percent), nodi.BRIGHTNESS_PERCENT)
 
     def test_ansi_colour_names(self):
         rows = re.findall(r"^\s*COLOR\(\s*(\d+),\s*(\w+),", self.read("config.h"), re.M)
         self.assertEqual(len(rows), 16)
         for index, (number, name) in enumerate(rows):
             self.assertEqual(int(number), index)
-            self.assertEqual(name.replace("_", "-"), usl.ANSI_COLORS[index])
+            self.assertEqual(name.replace("_", "-"), nodi.ANSI_COLORS[index])
 
     def test_presets_use_what_the_firmware_has(self):
-        for name, (color, pattern, brightness, _) in usl.PRESETS.items():
-            self.assertIn(color, usl.ANSI_COLORS, name)
-            self.assertIn(pattern, usl.PATTERNS, name)
-            self.assertIn(brightness, usl.BRIGHTNESS, name)
+        for name, (color, pattern, brightness, _) in nodi.PRESETS.items():
+            self.assertIn(color, nodi.ANSI_COLORS, name)
+            self.assertIn(pattern, nodi.PATTERNS, name)
+            self.assertIn(brightness, nodi.BRIGHTNESS, name)
 
     def test_usb_identity(self):
         config = self.defines("config.h")
-        self.assertEqual(config["USB_VID"], usl.USB_VID)
-        self.assertEqual(config["USB_PID"], usl.USB_PID)
+        self.assertEqual(config["USB_VID"], nodi.USB_VID)
+        self.assertEqual(config["USB_PID"], nodi.USB_PID)
         name = re.search(
             r'#define\s+USB_STR_PRODUCT\s+"([^"]*)"', self.read("config.h")
         ).group(1)
-        self.assertEqual(name, usl.PRODUCT_NAME)
+        self.assertEqual(name, nodi.PRODUCT_NAME)
+        # the udev rule matches on the same product string
+        with open(os.path.join(REPO, "host", "udev", "60-nodi.rules")) as handle:
+            rules = handle.read()
+        self.assertEqual(set(re.findall(r'ATTRS?\{product\}=="([^"]*)"', rules)),
+                         {name})
 
 
 class HidrawTest(unittest.TestCase):
     def test_ioctl_numbers(self):
         # values of HIDIOCSFEATURE(9) / HIDIOCGFEATURE(9) from <linux/hidraw.h>
-        self.assertEqual(usl.HIDIOCSFEATURE(9), 0xC0094806)
-        self.assertEqual(usl.HIDIOCGFEATURE(9), 0xC0094807)
-        self.assertEqual(usl.HIDIOCGFEATURE(usl.FEATURE_REPORT_SIZE), 0xC0104807)
+        self.assertEqual(nodi.HIDIOCSFEATURE(9), 0xC0094806)
+        self.assertEqual(nodi.HIDIOCGFEATURE(9), 0xC0094807)
+        self.assertEqual(nodi.HIDIOCGFEATURE(nodi.FEATURE_REPORT_SIZE), 0xC0104807)
 
     def test_write_starts_with_the_report_id(self):
         with tempfile.TemporaryDirectory() as tmp:
             node = os.path.join(tmp, "hidraw0")
             open(node, "wb").close()
-            transport = usl.HidrawTransport(node)
-            usl.Lamp(transport).write(usl.parse_light("ok"))
+            transport = nodi.HidrawTransport(node)
+            nodi.Lamp(transport).write(nodi.parse_light("ok"))
             transport.close()
             with open(node, "rb") as handle:
                 self.assertEqual(handle.read(), bytes([0x01, 0x02]))
-            transport = usl.HidrawTransport(node)
-            usl.Lamp(transport).write(usl.parse_light("rgb FF8000 -b max"))
+            transport = nodi.HidrawTransport(node)
+            nodi.Lamp(transport).write(nodi.parse_light("rgb FF8000 -b max"))
             transport.close()
             with open(node, "rb") as handle:
                 self.assertEqual(handle.read(), bytes([0x02, 0x30, 0xFF, 0x80, 0x00]))
 
     def test_open_errors_are_readable(self):
-        with self.assertRaises(usl.LampError) as caught:
-            usl.HidrawTransport("/nonexistent/hidraw9")
+        with self.assertRaises(nodi.LampError) as caught:
+            nodi.HidrawTransport("/nonexistent/hidraw9")
         self.assertIn("/nonexistent/hidraw9", str(caught.exception))
 
     @unittest.skipIf(os.geteuid() == 0, "root can open anything")
@@ -392,8 +397,8 @@ class HidrawTest(unittest.TestCase):
             node = os.path.join(tmp, "hidraw0")
             open(node, "wb").close()
             os.chmod(node, 0)
-            with self.assertRaises(usl.LampError) as caught:
-                usl.HidrawTransport(node)
+            with self.assertRaises(nodi.LampError) as caught:
+                nodi.HidrawTransport(node)
             self.assertIn("udev", str(caught.exception))
 
 
@@ -410,62 +415,63 @@ class FindDevicesTest(unittest.TestCase):
     def test_matches_id_and_name(self):
         with tempfile.TemporaryDirectory() as root:
             self.make(root, "hidraw0", "0003:0000046D:0000C52B", "Logitech USB Receiver")
-            self.make(root, "hidraw3", "0003:00001209:00000001", "usb-status-lamp USB Status Lamp")
-            # someone else's prototype on the shared test PID
+            self.make(root, "hidraw3", "0003:00001209:00000001", "nodi Nodi")
+            # someone else's prototypes on the shared test PID
             self.make(root, "hidraw4", "0003:00001209:00000001", "ACME Thing")
-            self.make(root, "hidraw5", "0003:00001209:00000002", "x USB Status Lamp")
-            self.make(root, "hidraw7", "0003:00001209:00000001", "usb-status-lamp USB Status Lamp")
+            self.make(root, "hidraw6", "0003:00001209:00000001", "ACME Nodicore")
+            self.make(root, "hidraw5", "0003:00001209:00000002", "x Nodi")
+            self.make(root, "hidraw7", "0003:00001209:00000001", "nodi Nodi")
             os.makedirs(os.path.join(root, "class", "hidraw", "hidraw9"))  # no uevent
             self.assertEqual(
-                usl.find_devices(root, "/dev"), ["/dev/hidraw3", "/dev/hidraw7"]
+                nodi.find_devices(root, "/dev"), ["/dev/hidraw3", "/dev/hidraw7"]
             )
 
     def test_none(self):
         with tempfile.TemporaryDirectory() as root:
-            self.assertEqual(usl.find_devices(root, "/dev"), [])
+            self.assertEqual(nodi.find_devices(root, "/dev"), [])
 
 
 class ChooseDeviceTest(unittest.TestCase):
     def setUp(self):
-        self.saved = os.environ.pop("USB_STATUS_LAMP_DEVICE", None)
+        self.saved = os.environ.pop("NODI_DEVICE", None)
         self.addCleanup(self.restore)
 
     def restore(self):
-        os.environ.pop("USB_STATUS_LAMP_DEVICE", None)
+        os.environ.pop("NODI_DEVICE", None)
         if self.saved is not None:
-            os.environ["USB_STATUS_LAMP_DEVICE"] = self.saved
+            os.environ["NODI_DEVICE"] = self.saved
 
     def test_the_only_lamp_is_used(self):
-        self.assertEqual(usl.choose_device(None, ["/dev/hidraw3"]), "/dev/hidraw3")
+        self.assertEqual(nodi.choose_device(None, ["/dev/hidraw3"]), "/dev/hidraw3")
 
     def test_no_lamp(self):
-        with self.assertRaises(usl.LampError) as caught:
-            usl.choose_device(None, [])
-        self.assertIn("no USB status lamp", str(caught.exception))
+        with self.assertRaises(nodi.LampError) as caught:
+            nodi.choose_device(None, [])
+        self.assertIn("no Nodi found", str(caught.exception))
 
     def test_several_lamps_need_a_choice(self):
         # never silently the first one
-        with self.assertRaises(usl.LampError) as caught:
-            usl.choose_device(None, ["/dev/hidraw3", "/dev/hidraw7"])
+        with self.assertRaises(nodi.LampError) as caught:
+            nodi.choose_device(None, ["/dev/hidraw3", "/dev/hidraw7"])
         message = str(caught.exception)
-        self.assertIn("2 USB status lamps", message)
+        self.assertIn("2 Nodi lamps", message)
         self.assertIn("/dev/hidraw3", message)
         self.assertIn("/dev/hidraw7", message)
         self.assertIn("-d", message)
 
     def test_an_explicit_choice_wins(self):
         both = ["/dev/hidraw3", "/dev/hidraw7"]
-        self.assertEqual(usl.choose_device("/dev/hidraw7", both), "/dev/hidraw7")
-        os.environ["USB_STATUS_LAMP_DEVICE"] = "/dev/hidraw3"
-        self.assertEqual(usl.choose_device(None, both), "/dev/hidraw3")
+        self.assertEqual(nodi.choose_device("/dev/hidraw7", both), "/dev/hidraw7")
+        os.environ["NODI_DEVICE"] = "/dev/hidraw3"
+        self.assertEqual(nodi.choose_device(None, both), "/dev/hidraw3")
         # the option beats the environment
-        self.assertEqual(usl.choose_device("/dev/hidraw7", both), "/dev/hidraw7")
+        self.assertEqual(nodi.choose_device("/dev/hidraw7", both), "/dev/hidraw7")
 
 
 class LampTest(unittest.TestCase):
     def setUp(self):
         self.device = FakeLampDevice()
-        self.lamp = usl.Lamp(self.device)
+        self.lamp = nodi.Lamp(self.device)
 
     def status_text(self):
         return "\n".join(self.lamp.status().lines())
@@ -495,7 +501,7 @@ class LampTest(unittest.TestCase):
         self.assertIn("stack:            57/138 bytes\n", self.status_text())
         # the firmware raises a flag when little is left; the tool shows it
         self.device.stack = (130, 138)
-        self.device.flags |= usl.FLAG_STACK_LOW
+        self.device.flags |= nodi.FLAG_STACK_LOW
         self.assertTrue(self.lamp.status().stack_low)
         self.assertIn("stack:            130/138 bytes (LOW", self.status_text())
         # the other flags still read as before
@@ -508,8 +514,8 @@ class LampTest(unittest.TestCase):
         # 14 bytes: everything else reads as usual, the stack is "not reported"
         full = self.device.get_feature
         self.device.get_feature = (
-            lambda report_id, length: full(report_id, length)[:usl.FEATURE_REPORT_MIN])
-        self.lamp.write(usl.parse_light("ok"))
+            lambda report_id, length: full(report_id, length)[:nodi.FEATURE_REPORT_MIN])
+        self.lamp.write(nodi.parse_light("ok"))
         status = self.lamp.status()
         self.assertIsNone(status.stack_used)
         self.assertIsNone(status.stack_total)
@@ -522,24 +528,24 @@ class LampTest(unittest.TestCase):
         self.assertEqual(self.device.limit, 50)
 
     def test_status_after_an_ansi_write(self):
-        self.lamp.write(usl.parse_light("critical"))
+        self.lamp.write(nodi.parse_light("critical"))
         status = self.lamp.status()
-        self.assertEqual(status.written, usl.parse_light("critical"))
+        self.assertEqual(status.written, nodi.parse_light("critical"))
         text = self.status_text()
         self.assertIn("showing:          what was last written", text)
         self.assertIn("last write:       critical: ansi red (1), double, max "
                       "-> LED colour ff0000", text)
 
     def test_status_after_an_rgb_write(self):
-        self.lamp.write(usl.parse_light("rgb FF8000 --pattern double"))
+        self.lamp.write(nodi.parse_light("rgb FF8000 --pattern double"))
         status = self.lamp.status()
         self.assertEqual(status.written.rgb, (255, 128, 0))
         self.assertIn("last write:       rgb ff8000, double, standard\n",
                       self.status_text())
 
     def test_status_says_unknown(self):
-        self.lamp.write(usl.parse_light("ok"))
-        self.device.flags = usl.FLAG_STALE
+        self.lamp.write(nodi.parse_light("ok"))
+        self.device.flags = nodi.FLAG_STALE
         text = self.status_text()
         self.assertIn('showing:          the lamp\'s own "unknown" display: '
                       "no report for 60 s", text)
@@ -548,13 +554,13 @@ class LampTest(unittest.TestCase):
 
     def test_unknown_display_and_a_host_that_writes_the_same_look(self):
         # purple blinking written by the host is not "unknown": the flags say so
-        self.lamp.write(usl.parse_light("ansi magenta blink"))
+        self.lamp.write(nodi.parse_light("ansi magenta blink"))
         status = self.lamp.status()
         self.assertFalse(status.stale)
         self.assertIn("what was last written", self.status_text())
 
     def test_status_reports_ignored_writes(self):
-        self.lamp.write(usl.parse_light("ok"))
+        self.lamp.write(nodi.parse_light("ok"))
         self.device.write_output(bytes([0x09, 0x00]))       # unknown Report ID
         self.device.write_output(bytes([0x02, 0x30, 0xFF]))  # too short
         status = self.lamp.status()
@@ -563,7 +569,7 @@ class LampTest(unittest.TestCase):
         text = self.status_text()
         self.assertIn("ignored reports:  2 (the most recent report was one of them)", text)
         self.assertIn("last write:       ok:", text)  # unchanged
-        self.lamp.write(usl.parse_light("ok"))
+        self.lamp.write(nodi.parse_light("ok"))
         text = self.status_text()
         self.assertIn("ignored reports:  2\n", text)
         self.device.ignored = 255
@@ -578,11 +584,11 @@ class LampTest(unittest.TestCase):
     def test_status_with_older_firmware(self):
         # a lamp without Report IDs answers with something else entirely
         self.device.get_feature = lambda report_id, length: bytes(9)
-        with self.assertRaises(usl.LampError) as caught:
+        with self.assertRaises(nodi.LampError) as caught:
             self.lamp.status()
         self.assertIn("older", str(caught.exception))
         self.device.get_feature = lambda report_id, length: bytes([3] * 13)
-        with self.assertRaises(usl.LampError):
+        with self.assertRaises(nodi.LampError):
             self.lamp.status()
 
     def test_configure_keeps_the_other_setting(self):
@@ -602,7 +608,7 @@ class LampTest(unittest.TestCase):
     def test_configure_range(self):
         for kwargs in [{"limit": 256}, {"limit": -1},
                        {"timeout": 65536}, {"timeout": -1}]:
-            with self.assertRaises(usl.LampError):
+            with self.assertRaises(nodi.LampError):
                 self.lamp.configure(**kwargs)
         self.assertEqual((self.device.limit, self.device.timeout), (128, 60))
 
@@ -625,8 +631,8 @@ class RunnerTest(unittest.TestCase):
     def opener(self, device=None):
         self.opens += 1
         if not self.present:
-            raise usl.LampError("no USB status lamp found")
-        return usl.Lamp(self.device)
+            raise nodi.LampError("no Nodi found")
+        return nodi.Lamp(self.device)
 
     def script(self, body):
         path = os.path.join(self.tmp.name, "check%d.sh" % len(os.listdir(self.tmp.name)))
@@ -638,7 +644,7 @@ class RunnerTest(unittest.TestCase):
     def runner(self, body, **kwargs):
         kwargs.setdefault("opener", self.opener)
         kwargs.setdefault("sleep", lambda seconds: None)
-        return usl.Runner(self.script(body), **kwargs)
+        return nodi.Runner(self.script(body), **kwargs)
 
     def written(self):
         return [data.hex() for data in self.device.writes]
@@ -646,7 +652,7 @@ class RunnerTest(unittest.TestCase):
     def test_writes_what_the_check_prints(self):
         runner = self.runner("echo critical")
         light, _, err = quiet(runner.step)
-        self.assertEqual(light, usl.parse_light("critical"))
+        self.assertEqual(light, nodi.parse_light("critical"))
         self.assertEqual(self.written(), ["01b1"])
         self.assertIn("critical: ansi red (1), double, max", err)
 
@@ -696,7 +702,7 @@ class RunnerTest(unittest.TestCase):
             self.assertTrue(err, body)
 
     def test_missing_check_command(self):
-        runner = usl.Runner(["/nonexistent/check"], opener=self.opener,
+        runner = nodi.Runner(["/nonexistent/check"], opener=self.opener,
                             sleep=lambda seconds: None)
         light, _, err = quiet(runner.step)
         self.assertIsNone(light)
@@ -718,7 +724,7 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(err2, "")  # said once, not every round
         self.present = True
         light, _, err3 = quiet(runner.step)
-        self.assertEqual(light, usl.parse_light("ok"))
+        self.assertEqual(light, nodi.parse_light("ok"))
         self.assertIn("lamp found", err3)
 
     def test_reconnects_after_unplug(self):
@@ -734,7 +740,7 @@ class RunnerTest(unittest.TestCase):
         self.device.unplugged = False
         self.device.limit, self.device.timeout = 128, 60
         light, _, _ = quiet(runner.step)
-        self.assertEqual(light, usl.parse_light("ok"))
+        self.assertEqual(light, nodi.parse_light("ok"))
         self.assertEqual((self.device.limit, self.device.timeout), (50, 120))
         self.assertEqual(self.opens, 2)
 
@@ -756,7 +762,7 @@ class RunnerTest(unittest.TestCase):
         # once it works again, the runner carries on
         del self.device.set_feature
         light, _, err = quiet(runner.step)
-        self.assertEqual(light, usl.parse_light("ok"))
+        self.assertEqual(light, nodi.parse_light("ok"))
         self.assertEqual(self.device.limit, 50)
         self.assertIn("lamp found", err)
 
@@ -769,7 +775,7 @@ class RunnerTest(unittest.TestCase):
         def count():
             return len(os.listdir("/proc/self/fd"))
 
-        runner = usl.Runner(self.script("echo ok"), limit=50, device=node,
+        runner = nodi.Runner(self.script("echo ok"), limit=50, device=node,
                             sleep=lambda seconds: None)
         quiet(runner.step)
         before = count()
@@ -788,7 +794,7 @@ class RunnerTest(unittest.TestCase):
                 runner.stop()
 
         runner.sleep = sleep
-        quiet(runner.loop, usl.parse_light("off"))
+        quiet(runner.loop, nodi.parse_light("off"))
         # 20 s between checks, in 1 s steps so that a signal is noticed
         self.assertEqual(self.written(), ["0102", "0102", "0102", "0100"])
         self.assertTrue(all(seconds <= 1.0 for seconds in sleeps))
@@ -815,7 +821,7 @@ class CommandLineTest(unittest.TestCase):
         # each run opens the stand-in file afresh and writes at its start,
         # so start from an empty file
         open(self.node, "wb").close()
-        return quiet(usl.main, ["-d", self.node, "set"] + list(words))
+        return quiet(nodi.main, ["-d", self.node, "set"] + list(words))
 
     def test_the_documented_commands(self):
         code, _, err = self.run_set("ok")
@@ -844,17 +850,17 @@ class CommandLineTest(unittest.TestCase):
     def test_off(self):
         self.run_set("busy")
         self.assertEqual(self.written(), "01c4")
-        quiet(usl.main, ["-d", self.node, "off"])
+        quiet(nodi.main, ["-d", self.node, "off"])
         self.assertEqual(self.written(), "0100")
 
     def test_presets_and_colors(self):
-        code, out, _ = quiet(usl.main, ["presets"])
+        code, out, _ = quiet(nodi.main, ["presets"])
         self.assertEqual(code, 0)
         lines = out.strip().splitlines()
-        self.assertEqual(len(lines), len(usl.PRESETS))
+        self.assertEqual(len(lines), len(nodi.PRESETS))
         self.assertRegex(lines[1], r"^ok\s+ansi green\s+solid\s+standard\s+report 01 02\s")
         self.assertRegex(out, r"(?m)^critical\s+ansi red\s+double\s+max\s+report 01 b1\s")
-        code, out, _ = quiet(usl.main, ["colors"])
+        code, out, _ = quiet(nodi.main, ["colors"])
         self.assertEqual(code, 0)
         lines = out.splitlines()
         self.assertEqual(len(lines), 16)
@@ -862,9 +868,9 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(lines[15].split(), ["15", "bright-white"])
 
     def test_device_from_environment(self):
-        os.environ["USB_STATUS_LAMP_DEVICE"] = self.node
-        self.addCleanup(os.environ.pop, "USB_STATUS_LAMP_DEVICE")
-        code, _, _ = quiet(usl.main, ["set", "ok"])
+        os.environ["NODI_DEVICE"] = self.node
+        self.addCleanup(os.environ.pop, "NODI_DEVICE")
+        code, _, _ = quiet(nodi.main, ["set", "ok"])
         self.assertEqual(code, 0)
         self.assertEqual(self.written(), "0102")
 
@@ -878,7 +884,7 @@ class CommandLineTest(unittest.TestCase):
             self.assertEqual(self.written(), "", words)  # nothing was sent
 
     def test_missing_device(self):
-        code, _, err = quiet(usl.main, ["-d", "/nonexistent/hidraw9", "set", "ok"])
+        code, _, err = quiet(nodi.main, ["-d", "/nonexistent/hidraw9", "set", "ok"])
         self.assertEqual(code, 1)
         self.assertIn("/nonexistent/hidraw9", err)
 
@@ -886,7 +892,7 @@ class CommandLineTest(unittest.TestCase):
         # a regular file has no HID ioctls: must not crash
         for command in [["status"], ["limit", "40"], ["timeout", "30"],
                         ["bootloader"]]:
-            code, _, err = quiet(usl.main, ["-d", self.node] + command)
+            code, _, err = quiet(nodi.main, ["-d", self.node] + command)
             self.assertEqual(code, 1, command)
             self.assertIn("device error", err)
 
@@ -895,7 +901,7 @@ class CommandLineTest(unittest.TestCase):
                       ["--check", "true", "--limit", "300"],
                       ["--check", "true", "--timeout", "70000"],
                       ["--check", "true", "--exit-state", "mauve"]]:
-            code, _, err = quiet(usl.main, ["run"] + extra)
+            code, _, err = quiet(nodi.main, ["run"] + extra)
             self.assertEqual(code, 1, extra)
             self.assertTrue(err, extra)
 
@@ -929,17 +935,17 @@ class InstallTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout)
             installed = self.files(root)
             self.assertEqual(installed, [
-                "etc/systemd/system/usb-status-lamp.service",
-                "etc/sysusers.d/usb-status-lamp.conf",
-                "etc/udev/rules.d/60-usb-status-lamp.rules",
-                "usr/local/bin/usb-status-lamp",
-                "usr/local/lib/usb-status-lamp/check-systemd.sh",
+                "etc/systemd/system/nodi.service",
+                "etc/sysusers.d/nodi.conf",
+                "etc/udev/rules.d/60-nodi.rules",
+                "usr/local/bin/nodi",
+                "usr/local/lib/nodi/check-systemd.sh",
             ])
             # things the user added next to them
             mine = [
-                "usr/local/lib/usb-status-lamp/my-check.sh",
-                "etc/usb-status-lamp/my-check.sh",
-                "etc/systemd/system/usb-status-lamp.service.d/override.conf",
+                "usr/local/lib/nodi/my-check.sh",
+                "etc/nodi/my-check.sh",
+                "etc/systemd/system/nodi.service.d/override.conf",
                 "etc/udev/rules.d/99-local.rules",
             ]
             for path in mine:
@@ -958,15 +964,15 @@ class InstallTest(unittest.TestCase):
             result = self.make("uninstall", root)
             self.assertEqual(result.returncode, 0, result.stdout)
             self.assertFalse(os.path.exists(
-                os.path.join(root, "usr/local/lib/usb-status-lamp")))
+                os.path.join(root, "usr/local/lib/nodi")))
             # and uninstalling twice is not an error
             self.assertEqual(self.make("uninstall", root).returncode, 0)
 
     def test_unit_runs_the_installed_files(self):
-        with open(os.path.join(self.HOST, "systemd", "usb-status-lamp.service")) as handle:
+        with open(os.path.join(self.HOST, "systemd", "nodi.service")) as handle:
             unit = handle.read()
-        self.assertIn("/usr/local/bin/usb-status-lamp run", unit)
-        self.assertIn("/usr/local/lib/usb-status-lamp/check-systemd.sh", unit)
+        self.assertIn("/usr/local/bin/nodi run", unit)
+        self.assertIn("/usr/local/lib/nodi/check-systemd.sh", unit)
 
 
 class ExampleCheckTest(unittest.TestCase):
@@ -983,7 +989,7 @@ class ExampleCheckTest(unittest.TestCase):
             old = os.environ["PATH"]
             os.environ["PATH"] = tmp + os.pathsep + old
             try:
-                light, _, err = quiet(usl.run_check, [self.SCRIPT], 10)
+                light, _, err = quiet(nodi.run_check, [self.SCRIPT], 10)
             finally:
                 os.environ["PATH"] = old
             return light
@@ -991,7 +997,7 @@ class ExampleCheckTest(unittest.TestCase):
     def test_mapping(self):
         if not os.path.exists(self.SCRIPT):
             self.skipTest("example script not found")
-        preset = usl.preset_light
+        preset = nodi.preset_light
         self.assertEqual(self.run_with("echo running"), preset("ok"))
         self.assertEqual(self.run_with("echo degraded; exit 1"), preset("error"))
         self.assertEqual(self.run_with("echo starting; exit 1"), preset("busy"))

@@ -1,6 +1,8 @@
-# usb-status-lamp
+# Nodi
 
-**English overview.** A status lamp the size of a nano receiver for the front USB-A port of a
+A USB HID status lamp for mini-PC servers.
+
+**English overview.** Nodi (Node + Indicator) is a status lamp the size of a nano receiver for the front USB-A port of a
 mini PC server. It shows up as a vendor-defined USB HID device (no driver). The host writes a
 colour, either one of 16 ANSI colours (2 bytes) or an RGB value (5 bytes), together with a
 pattern and a brightness, and the lamp shows it on one RGB LED. If the host stops writing, for
@@ -15,7 +17,7 @@ out. Documentation is in Japanese.
 
 ---
 
-ミニ PC サーバーのフロントの USB-A に挿す、ナノレシーバーくらいの大きさのステータスランプ。
+Nodi (Node + Indicator) は、ミニ PC サーバーのフロントの USB-A に挿す、ナノレシーバーくらいの大きさのステータスランプ。
 サーバーの状態を 1 個の LED の色で見られるようにする。
 
 ![基板 (表)](docs/img/board-render-top.png)
@@ -61,7 +63,7 @@ USB がサスペンドしているあいだ (ホストの電源が切れてい�
 
 **明るさの 4 段階は「明るさの上限」に対する割合**で、上限 (既定 128/255) はホストから変えられる。
 LED の全開はフロントで見るには眩しいので、既定では半分を 100 % としている。夜だけ暗くするには
-`usb-status-lamp limit 40` のように上限を下げる (4 段階が一緒に暗くなる)。
+`nodi limit 40` のように上限を下げる (4 段階が一緒に暗くなる)。
 
 レポートの形・ANSI のパレット (LED 用に調整した RGB の値)・Feature report は [docs/protocol.md](docs/protocol.md)。
 パレット・明るさの割合・タイムアウト・「不明」と「起動直後」の見た目は
@@ -89,7 +91,7 @@ LED の全開はフロントで見るには眩しいので、既定では半分�
 ```sh
 cd host
 sudo make install                      # CLI・udev ルール・サービス用のユーザー・unit
-sudo systemctl enable --now usb-status-lamp
+sudo systemctl enable --now nodi
 ```
 
 サービスは 20 秒ごとに判定スクリプトを動かし、その出力のとおりに書く。付属の例
@@ -99,13 +101,13 @@ sudo systemctl enable --now usb-status-lamp
 `ok` や `error` は**ホスト側のコマンドが持っているプリセット**で、ランプには色・光り方・明るさとして届く。手で操作するなら:
 
 ```sh
-usb-status-lamp set ok                                           # プリセット
-usb-status-lamp set ansi 2 --pattern breathe --brightness high   # ANSI の色番号で
-usb-status-lamp set rgb FF8000 --pattern double                  # 好きな色で
-usb-status-lamp presets                                          # プリセットの一覧
-usb-status-lamp status
-usb-status-lamp limit 40                                         # 明るさの上限 (夜は下げる、など)
-usb-status-lamp timeout 120
+nodi set ok                                           # プリセット
+nodi set ansi 2 --pattern breathe --brightness high   # ANSI の色番号で
+nodi set rgb FF8000 --pattern double                  # 好きな色で
+nodi presets                                          # プリセットの一覧
+nodi status
+nodi limit 40                                         # 明るさの上限 (夜は下げる、など)
+nodi timeout 120
 ```
 
 くわしくは [host/README.md](host/README.md)。

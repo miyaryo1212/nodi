@@ -107,6 +107,11 @@ static int host_out(const uint8_t *data, uint8_t n, int toggle)
     return ACK;
 }
 
+/* wValue of the HID report requests: report type, then Report ID */
+#define FEATURE_VALUE ((HID_REPORT_FEATURE << 8) | REPORT_ID_FEATURE)
+#define ANSI_VALUE ((HID_REPORT_OUTPUT << 8) | REPORT_ID_ANSI)
+#define RGB_VALUE ((HID_REPORT_OUTPUT << 8) | REPORT_ID_RGB)
+
 /* A whole control read. Returns the number of bytes, or STALL. */
 static int control_read(uint8_t type, uint8_t request, uint16_t value,
                         uint16_t index, uint16_t length, uint8_t *out)
@@ -266,23 +271,23 @@ static void test_zero_length_packet(void)
     uint8_t packet[EP0_SIZE];
     int toggle;
 
-    /* The product string is 32 bytes: a whole number of full packets.
-     * Asked with a larger wLength, one more, empty packet must follow. */
-    CHECK(2 + 2 * strlen(USB_STR_PRODUCT) == 32);
-    CHECK(32 % EP0_SIZE == 0);
-    host_setup(0x80, REQ_GET_DESCRIPTOR, (DESC_STRING << 8) | 2, 0x0409, 255);
-    for (int i = 0; i < 32 / EP0_SIZE; i++) {
-        CHECK(host_in(packet, &toggle) == EP0_SIZE);
-    }
+    /* The Feature report is exactly one full packet. Asked with a larger
+     * wLength, one more, empty packet must follow: it is the only way the
+     * host can tell that the reply is over. (No descriptor ends on a full
+     * packet any more since the product string became "Nodi", so the
+     * report stands in for them; ep0_fit() and the IN handler are shared.) */
+    CHECK(FEATURE_REPORT_SIZE == EP0_SIZE);
+    host_setup(0xA1, HID_GET_REPORT, FEATURE_VALUE, 0, 255);
+    CHECK(host_in(packet, &toggle) == EP0_SIZE);
+    CHECK(toggle == 1);
     CHECK(host_in(packet, &toggle) == 0);
+    CHECK(toggle == 0);
     CHECK(host_in(packet, &toggle) == NAK);
     CHECK(host_out(NULL, 0, 1) == ACK);
 
-    /* Asked for exactly 32, no empty packet: the host already knows. */
-    host_setup(0x80, REQ_GET_DESCRIPTOR, (DESC_STRING << 8) | 2, 0x0409, 32);
-    for (int i = 0; i < 32 / EP0_SIZE; i++) {
-        CHECK(host_in(packet, &toggle) == EP0_SIZE);
-    }
+    /* Asked for exactly one packet, no empty packet: the host already knows. */
+    host_setup(0xA1, HID_GET_REPORT, FEATURE_VALUE, 0, EP0_SIZE);
+    CHECK(host_in(packet, &toggle) == EP0_SIZE);
     CHECK(host_in(packet, &toggle) == NAK);
     CHECK(host_out(NULL, 0, 1) == ACK);
 }
@@ -516,10 +521,6 @@ static void test_repeated_data_packet_is_ignored(void)
     CHECK(usb_events == USB_EVT_WRITE && usb_rx_data[0] == 0x02);
     CHECK(host_in(packet, &toggle) == 0);
 }
-
-#define FEATURE_VALUE ((HID_REPORT_FEATURE << 8) | REPORT_ID_FEATURE)
-#define ANSI_VALUE ((HID_REPORT_OUTPUT << 8) | REPORT_ID_ANSI)
-#define RGB_VALUE ((HID_REPORT_OUTPUT << 8) | REPORT_ID_RGB)
 
 /* The host did not see the ACK of its data packet and sends the same
  * packet again (same DATA1). The transfer must still finish: the status

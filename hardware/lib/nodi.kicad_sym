@@ -153,7 +153,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "usb-status-lamp:BootPads_P1.0mm"
+		(property "Footprint" "nodi:BootPads_P1.0mm"
 			(at 0 0 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -1220,7 +1220,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "usb-status-lamp:USB_A_Plug_PCB_Edge_1.6mm"
+		(property "Footprint" "nodi:USB_A_Plug_PCB_Edge_1.6mm"
 			(at 0 0 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -1373,7 +1373,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "usb-status-lamp:LED_XL-2020RGBC_2.0x2.0mm"
+		(property "Footprint" "nodi:LED_XL-2020RGBC_2.0x2.0mm"
 			(at 0 0 0)
 			(show_name no)
 			(do_not_autoplace no)

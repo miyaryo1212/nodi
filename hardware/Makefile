@@ -1,4 +1,4 @@
-# usb-status-lamp hardware (KiCad 10)
+# Nodi hardware (KiCad 10)
 #
 #   make            regenerate nothing; run ERC and DRC on the files as they are
 #   make fab        gerbers, drill, BOM and placement for JLCPCB -> fab/
@@ -11,7 +11,7 @@
 #
 # SPDX-License-Identifier: CERN-OHL-P-2.0
 
-NAME  := usb-status-lamp
+NAME  := nodi
 K     := ./kicad.sh
 BUILD := build
 

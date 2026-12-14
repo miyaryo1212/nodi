@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: CERN-OHL-P-2.0
-"""Write hardware/lib/usb-status-lamp.kicad_sym.
+"""Write hardware/lib/nodi.kicad_sym.
 
 Every symbol the schematic uses lives in this one project library, so the
 project does not depend on a particular version of KiCad's stock libraries.
@@ -12,7 +12,7 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, "..", "lib", "usb-status-lamp.kicad_sym")
+OUT = os.path.join(HERE, "..", "lib", "nodi.kicad_sym")
 
 FONT = "(effects (font (size 1.27 1.27)))"
 HIDDEN = "(effects (font (size 1.27 1.27)) hide)"
@@ -124,7 +124,7 @@ def build():
             pin("passive", 7.62, -1.27, 180, 2.54, "D+", "3"),
             pin("passive", 7.62, -3.81, 180, 2.54, "GND", "4"),
         ],
-        footprint="usb-status-lamp:USB_A_Plug_PCB_Edge_1.6mm", in_bom=False,
+        footprint="nodi:USB_A_Plug_PCB_Edge_1.6mm", in_bom=False,
         ref_at=(-7.62, 7.62), value_at=(-7.62, -7.62),
     ))
 
@@ -158,7 +158,7 @@ def build():
             pin("input", -10.16, 0, 0, 2.54, "DIN", "3"),
             pin("output", 10.16, 0, 180, 2.54, "DOUT", "1"),
         ],
-        footprint="usb-status-lamp:LED_XL-2020RGBC_2.0x2.0mm",
+        footprint="nodi:LED_XL-2020RGBC_2.0x2.0mm",
         datasheet="https://www.lcsc.com/product-detail/C5349955.html",
         ref_at=(-7.62, 8.89), value_at=(1.27, -8.89),
     ))
@@ -195,7 +195,7 @@ def build():
             pin("passive", -5.08, 0, 0, 2.54, "A", "1"),
             pin("passive", 5.08, 0, 180, 2.54, "B", "2"),
         ],
-        footprint="usb-status-lamp:BootPads_P1.0mm", in_bom=False,
+        footprint="nodi:BootPads_P1.0mm", in_bom=False,
         pin_names_offset=0, hide_pin_numbers=True, hide_pin_names=True,
         ref_at=(-2.54, 2.54), value_at=(-2.54, -2.54),
     ))
@@ -228,7 +228,7 @@ def build():
     ))
 
     return (
-        '(kicad_symbol_lib (version 20231120) (generator "usb-status-lamp")'
+        '(kicad_symbol_lib (version 20231120) (generator "nodi")'
         ' (generator_version "8.0")\n' + "\n".join(symbols) + "\n)\n"
     )
 

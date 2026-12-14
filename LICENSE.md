@@ -21,7 +21,7 @@ not restate or summarise them. Read sections 3 (copying, modifying and conveying
 4 (making and conveying products) of [LICENSES/CERN-OHL-P-2.0.txt](LICENSES/CERN-OHL-P-2.0.txt).
 Both sections refer to "Notices". For the design in `hardware/` and `case/`, these are the Notices:
 
-    usb-status-lamp: board (hardware/) and case (case/)
+    Nodi: board (hardware/) and case (case/)
     Copyright (c) 2026 miyaryo1212
 
     This source describes Open Hardware and is licensed under the
@@ -47,7 +47,7 @@ modify the design, section 3.3 of the licence says what to add.
 ## Other notes
 
 - The board uses footprints from the KiCad standard libraries (embedded in
-  `hardware/usb-status-lamp.kicad_pcb`). Those libraries are CC BY-SA 4.0 with an exception that
+  `hardware/nodi.kicad_pcb`). Those libraries are CC BY-SA 4.0 with an exception that
   lets designs using them be licensed freely; the library files themselves are not copied here.
 - The licences cover the design. They do not grant any right to USB vendor or product IDs: the
   firmware ships with the pid.codes test PID, which must not be used on devices that are

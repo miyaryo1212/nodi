@@ -4,7 +4,7 @@
 # Fabrication files for JLCPCB -> hardware/fab/
 # Run from hardware/ as:  ./kicad.sh sh gen/fab.sh   (or: make fab)
 set -eu
-NAME=usb-status-lamp
+NAME=nodi
 OUT=fab
 TMP=build/fab
 rm -rf "$TMP" "$OUT"
