@@ -71,8 +71,8 @@ LED の全開はフロントで見るには眩しいので、既定では半分�
 
 | | 幅 × 長さ × 厚さ |
 |---|---|
-| 基板 | 14 × 21 × 2.0 mm (差し込み部は幅 12 mm) |
-| ケースに入れた全体 | 16.7 × 22.4 × 5.8 mm (ポートから出るのは 10.4 mm) |
+| 基板 | 14 × 21 × 1.6 mm (差し込み部は幅 12 mm。裏当て板を貼って 2.2〜2.3 mm) |
+| ケースに入れた全体 | 16.7 × 22.4 × 6.1 mm (ポートから出るのは 10.4 mm) |
 
 ## 構成
 
@@ -114,11 +114,11 @@ usb-status-lamp timeout 120
 
 0. **先に [docs/prototype-checklist.md](docs/prototype-checklist.md) を読む。** いきなり実装つきで発注しない
 1. **基板**: [`hardware/fab/`](hardware/fab/) のガーバー・BOM・配置ファイルを JLCPCB に出す。
-   板厚 **2.0 mm**・ENIG。まず部品を載せない基板だけで端子を確かめる。設定と注意は [docs/hardware.md](docs/hardware.md)
+   板厚 **1.6 mm**・ENIG・Economic PCBA。まず部品を載せない基板だけで端子を確かめる。設定と注意は [docs/hardware.md](docs/hardware.md)
 2. **ファーム**: `cd firmware && make && make flash`。未書き込みのチップは挿すだけで USB ブートローダーになる。
    手順は [firmware/README.md](firmware/README.md)
-3. **ケース**: [`case/stl/`](case/stl/) の `tray.stl` と `lid.stl` を Translucent PETG で印刷する。
-   差し込みが緩いときの裏当て板もある。[case/README.md](case/README.md)
+3. **ケース**: [`case/stl/`](case/stl/) のトレイ・ふた・裏当て板を Translucent PETG で印刷する。
+   裏当て板は差し込み部の厚さを USB-A プラグに合わせるもので、必ず使う。[case/README.md](case/README.md)
 
 ## 開発
 
