@@ -9,7 +9,7 @@ instead of staying green. Everything is here: board (KiCad, the plug is the boar
 (CH552E, SDCC), Linux host side (Python CLI, udev rule, systemd unit) and a printable case
 (OpenSCAD). **Nothing has been built yet: the design passes its checks, but no board has been
 made, flashed or printed.** Before ordering anything, follow
-[docs/prototype-checklist.md](docs/prototype-checklist.md) (bare boards first, then assembly).
+[docs/prototype-checklist.md](docs/prototype-checklist.md) (what to check when ordering the assembled boards, then the plug unpowered, then first power).
 The USB ID `1209:0001` is a test-only PID: fine for your own bench, not for anything you hand
 out. Documentation is in Japanese.
 
@@ -23,7 +23,7 @@ out. Documentation is in Japanese.
 > **まだ実機がありません。** 設計はソフト上の検査をすべて通っていますが、基板の製造・ファームの書き込み・
 > ケースの印刷はこれからです。
 >
-> - 作る前に: **[発注前と試作のチェックリスト](docs/prototype-checklist.md)** (部品を載せない基板で端子を確かめる → 実装の発注 → 最初の通電)
+> - 作る前に: **[発注前と試作のチェックリスト](docs/prototype-checklist.md)** (実装つきで発注 → 届いたら通電前に端子を確かめる → 最初の通電)
 > - 何を確かめて何を確かめていないか: [docs/verification.md](docs/verification.md)
 > - USB の ID `1209:0001` は**試験専用**です。自分の机の上で使う分にはよいですが、人に配る前に専用の PID を取り、
 >   サスペンド中の電流も測る必要があります (下の「今後」)
@@ -112,9 +112,9 @@ usb-status-lamp timeout 120
 
 ## 作る
 
-0. **先に [docs/prototype-checklist.md](docs/prototype-checklist.md) を読む。** いきなり実装つきで発注しない
+0. **先に [docs/prototype-checklist.md](docs/prototype-checklist.md) を読む。** 発注のときに確かめることと、届いてから通電する前に確かめることがある
 1. **基板**: [`hardware/fab/`](hardware/fab/) のガーバー・BOM・配置ファイルを JLCPCB に出す。
-   板厚 **1.6 mm**・ENIG・Economic PCBA。まず部品を載せない基板だけで端子を確かめる。設定と注意は [docs/hardware.md](docs/hardware.md)
+   板厚 **1.6 mm**・ENIG・Economic PCBA で、実装つきの 5 枚を一度に出す。届いたら通電する前に端子を確かめる。設定と注意は [docs/hardware.md](docs/hardware.md)
 2. **ファーム**: `cd firmware && make && make flash`。未書き込みのチップは挿すだけで USB ブートローダーになる。
    手順は [firmware/README.md](firmware/README.md)
 3. **ケース**: [`case/stl/`](case/stl/) のトレイ・ふた・裏当て板を Translucent PETG で印刷する。

@@ -195,12 +195,14 @@ CH552 が High と認識する電圧は 1.9 V 以上 (データシート 18.3。
 - JLCPCB が自分の都合で面付けすることはありうる。そのときのために、切り離しの跡 (ミシン目) を左辺と下辺に
   置かないよう頼む注意は [prototype-checklist.md](prototype-checklist.md) に残してある
 
-**いきなり実装つきで発注しない。** 順番と、それぞれで確かめることは [prototype-checklist.md](prototype-checklist.md):
+最初の発注は、実装つきの 5 枚を一度に出す (部品を載せない基板で先に試す回は設けない)。
+順番と、それぞれで確かめることは [prototype-checklist.md](prototype-checklist.md):
 
-1. 部品を載せない基板だけを先に作り、端子を無通電で確かめる
-2. 実装を頼む前に、JLCPCB の実装プレビューで面付けと部品の向きを確かめ、違っていたら
-   [`hardware/gen/jlcpcb.py`](../hardware/gen/jlcpcb.py) の `ROTATION_OFFSET` に反映する
-3. 届いたら、電流制限つきの電源で最初の通電をする
+1. 発注のときに、Economic PCBA を選べること、値段、部品 (とくに U2) の在庫、実装プレビューでの部品の向きを確かめる。
+   向きが違っていたら [`hardware/gen/jlcpcb.py`](../hardware/gen/jlcpcb.py) の `ROTATION_OFFSET` に反映する
+2. 届いたら、**通電する前に**端子を確かめる (裏当て板を貼った厚さ、はめあい、導通、逆挿し、ケースつきの挿入深さ)。
+   部品が載っているので、電気の来ていない受け口で行う
+3. 電流制限つきの電源で最初の通電をして、ファームを書く
 
 ## まだ分からないこと
 
