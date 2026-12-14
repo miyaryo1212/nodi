@@ -17,8 +17,8 @@ at = -1;
 module solid() {
     if (which == "tray") tray();
     if (which == "lid") lid();
-    if (which == "shim" && shim_t > 0) shim();
-    if (which == "board") translate([0, 0, shim_t]) linear_extrude(pcb_t) board_2d();
+    if (which == "shim") shim();
+    if (which == "board") translate([0, 0, board_z]) linear_extrude(pcb_t) board_2d();
     if (which == "parts") {
         // the two tallest things on the board and the LED
         translate([3.6 - 1.5, 16.2 - 1.5, board_top]) cube([3, 3, 1.1]);

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: CERN-OHL-P-2.0
 """Checks on the case that need no 3D view and no printer.
 
-    python3 check.py [--shim 0.3] [--out build]
+    python3 check.py [--shim 0.6] [--out build]
 
 1. The board dimensions in case.scad equal those in hardware/gen/gen_pcb.py.
 2. Cross-sections of tray, lid, board and parts (OpenSCAD projection) are
@@ -62,7 +62,9 @@ def check_dimensions():
 def export(which, view, shim, out, extra=()):
     path = os.path.join(out, "cut-%s-%s.svg" % (view, which))
     command = [OPENSCAD, "-o", path, "-D", 'which="%s"' % which,
-               "-D", 'view="%s"' % view, "-D", "shim_t=%g" % shim]
+               "-D", 'view="%s"' % view]
+    if shim is not None:
+        command += ["-D", "shim_t=%g" % shim]
     for item in extra:
         command += ["-D", item]
     command.append(os.path.join(HERE, "check.scad"))
@@ -120,7 +122,7 @@ def overlap_area(rings_a, rings_b, box, step=0.02):
 def check_sections(shim, out):
     os.makedirs(out, exist_ok=True)
     bad = 0
-    solids = ["tray", "lid", "board", "parts"] + (["shim"] if shim > 0 else [])
+    solids = ["tray", "lid", "board", "parts", "shim"]
     for view in ["side", "front", "body", "top"]:
         sections = {}
         boxes = []
@@ -174,7 +176,8 @@ def check_sections(shim, out):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--shim", type=float, default=0.0)
+    parser.add_argument("--shim", type=float, default=None,
+                        help="shim_t in mm; default: the value in case.scad")
     parser.add_argument("--out", default=os.path.join(HERE, "build"))
     args = parser.parse_args()
     problems = check_dimensions()

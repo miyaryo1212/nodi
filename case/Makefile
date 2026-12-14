@@ -4,27 +4,26 @@
 #   make check    board dimensions agree with the PCB; nothing collides
 #   make clean
 #
-# Other sizes: open case.scad in OpenSCAD and use the Customizer, or e.g.
-#   openscad -o stl/tray-shim-0.2mm.stl -D 'part="tray"' -D shim_t=0.2 case.scad
+# The shim under the board is part of the plug (1.6 mm board + tape + shim
+# makes the thickness of a USB-A plug), so the tray is always made for a
+# shim, and both carry its thickness in their names. Another thickness:
+#   make SHIM=0.8
+# or open case.scad in OpenSCAD and use the Customizer.
 #
 # SPDX-License-Identifier: CERN-OHL-P-2.0
 
 OPENSCAD ?= openscad
-SHIM     ?= 0.3
+SHIM     ?= 0.6
 
-STL := stl/tray.stl stl/lid.stl stl/shim-$(SHIM)mm.stl stl/tray-shim-$(SHIM)mm.stl
+STL := stl/lid.stl stl/shim-$(SHIM)mm.stl stl/tray-shim-$(SHIM)mm.stl
 
 .PHONY: all check clean
 
 all: $(STL)
 
-stl/tray.stl: case.scad
-	@mkdir -p stl
-	$(OPENSCAD) -o $@ -D 'part="tray"' -D shim_t=0 $<
-
 stl/lid.stl: case.scad
 	@mkdir -p stl
-	$(OPENSCAD) -o $@ -D 'part="lid"' -D shim_t=0 $<
+	$(OPENSCAD) -o $@ -D 'part="lid"' $<
 
 stl/shim-$(SHIM)mm.stl: case.scad
 	@mkdir -p stl
@@ -35,8 +34,7 @@ stl/tray-shim-$(SHIM)mm.stl: case.scad
 	$(OPENSCAD) -o $@ -D 'part="tray"' -D shim_t=$(SHIM) $<
 
 check:
-	python3 check.py --out build
-	python3 check.py --shim $(SHIM) --out build/shim
+	python3 check.py --shim $(SHIM) --out build
 
 clean:
 	rm -rf build
