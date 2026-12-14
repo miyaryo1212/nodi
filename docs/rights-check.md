@@ -26,7 +26,7 @@ web で調べた。これはその記録で、**法律の専門家による確�
 | ファーム | CH552 のデータシートのレジスタ記述から新しく書いた。USB と HID の規格書の範囲の処理だけ |
 | プロトコル | 依頼者が決めた仕様 (Report ID で分ける ANSI 16 色と RGB、光り方と明るさのビット、Feature report)。blink(1) のプロトコルは参照していない |
 | ケース | OpenSCAD で新しく書いた |
-| 名前・ID | 説明的な名前 `usb-status-lamp`。USB の VID/PID は pid.codes の試験用 (ThingM の VID 0x27B8 は使っていない) |
+| 名前・ID | 名前は `Nodi` (Node + Indicator)。USB の VID/PID は pid.codes の試験用 (ThingM の VID 0x27B8 は使っていない) |
 
 blink(1) について読んだのは、その repo の README のライセンスの段落と LICENSE.txt、公式サイトの法的表示のページだけである
 (ライセンスと商標の表示を知るため)。コード・回路図・基板・ケース・プロトコルの文書は開いていない。

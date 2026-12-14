@@ -3,7 +3,7 @@
 SDCC で作る、約 5 KB のファーム。**実機ではまだ動かしていない** ([../docs/verification.md](../docs/verification.md))。
 
 ```sh
-make            # build/usb-status-lamp.{ihx,hex,bin}
+make            # build/nodi.{ihx,hex,bin}
 make test       # ホスト上のテスト (C コンパイラが要る。実機は要らない)
 make flash      # wchisp で書く (ブートローダーに入っていること)
 make flash-ch55xtool
@@ -29,7 +29,7 @@ make flash-ch55xtool
 
 レポートの形 (Report ID、ビットの位置、Feature report の並び) は [`src/protocol.h`](src/protocol.h) で、
 ホストとの約束なので、変えるときは [`../docs/protocol.md`](../docs/protocol.md) と
-[`../host/usb_status_lamp.py`](../host/usb_status_lamp.py) も一緒に変える (ずれるとホスト側のテストが落ちる)。
+[`../host/nodi.py`](../host/nodi.py) も一緒に変える (ずれるとホスト側のテストが落ちる)。
 `ok` / `error` のような名前はファームには無く、ホスト側のプリセット。
 
 ## 構成
@@ -62,7 +62,7 @@ make flash-ch55xtool
 最大の深さが出る (いまは約 39 バイト: メインの最深 15 + USB 割り込み 24)。実際にどこまで使ったかは、動かしてから PC で読める:
 
 ```sh
-usb-status-lamp status
+nodi status
 # ...
 # stack:            42/125 bytes
 ```
@@ -79,7 +79,7 @@ usb-status-lamp status
 CH552 は出荷時から USB ブートローダーを持っていて、書き込み器は要らない。
 
 1. **未書き込みのチップ**: 挿すだけでブートローダーになる (`lsusb` で `4348:55e0`)。そのまま `make flash`
-2. **書き込み済みで、ファームが動いている**: `usb-status-lamp bootloader` でブートローダーに切り替えてから `make flash`
+2. **書き込み済みで、ファームが動いている**: `nodi bootloader` でブートローダーに切り替えてから `make flash`
 3. **ファームが動かない**: 基板の `BOOT` のパッド (JP1) をピンセットなどでつないだまま挿す。延長ケーブルの先でやると楽
 
 root でなく書くには `4348:55e0` 用の udev ルールが要る (wchisp の README を参照)。

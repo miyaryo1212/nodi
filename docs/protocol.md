@@ -1,8 +1,8 @@
 # プロトコル (USB HID)
 
-ホストから見た usb-status-lamp。ファームでの定義は [`firmware/src/protocol.h`](../firmware/src/protocol.h)
+ホストから見た Nodi。ファームでの定義は [`firmware/src/protocol.h`](../firmware/src/protocol.h)
 (レポートの形) と [`firmware/src/config.h`](../firmware/src/config.h) (パレットや既定値)、
-ホスト側の実装は [`host/usb_status_lamp.py`](../host/usb_status_lamp.py)。
+ホスト側の実装は [`host/nodi.py`](../host/nodi.py)。
 
 **プロトコルの版は 3。** 色の指定のしかたが 2 つあり、HID の Report ID で分ける。
 (版 1 と 2 は公開前の試作で、Report ID が無かった。互換性は無い。)
@@ -12,12 +12,13 @@
 | | |
 |---|---|
 | VID:PID | `1209:0001` ([pid.codes](https://pid.codes/1209/0001/) の**テスト用**。一意ではない) |
-| 文字列 | Manufacturer `usb-status-lamp` / Product `USB Status Lamp` |
+| 文字列 | Manufacturer `nodi` / Product `Nodi` |
 | クラス | HID、Usage Page `0xFF00` (ベンダー定義)、アプリケーションコレクション 1 つ |
 | エンドポイント | EP0 (制御、パケット 16 バイト) と EP1 IN (割り込み。HID に必須なので置いてあるだけで、いつも NAK) |
 | レポート | 下の 3 つ。Input は無い |
 
-テスト用 PID はほかの試作品も使うので、ホスト側は VID:PID に加えて Product の文字列も見て判別する。
+テスト用 PID はほかの試作品も使うので、ホスト側は VID:PID に加えて Product の文字列も見て判別する
+(Linux の `HID_NAME` は「Manufacturer Product」なので、その最後の語が `Nodi` であること)。
 
 ## レポートの一覧
 
@@ -220,7 +221,7 @@ Byte 13, 14 は版 3 のまま**末尾に足した**。版を上げなかった�
 
 ```python
 import fcntl, os
-fd = os.open("/dev/usb-status-lamp", os.O_RDWR)
+fd = os.open("/dev/nodi", os.O_RDWR)
 
 os.write(fd, bytes([0x01, 0x32]))                    # Mode 1: 常時点灯・最大・緑
 os.write(fd, bytes([0x02, 0x30, 0xFF, 0x80, 0x00]))  # Mode 2: 常時点灯・最大・オレンジ

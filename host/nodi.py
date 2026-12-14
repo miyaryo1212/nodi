@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""usb-status-lamp: drive the USB status lamp from Linux through /dev/hidraw.
+"""nodi: drive Nodi, the USB status lamp, from Linux through /dev/hidraw.
 
 One file, standard library only (Python 3.8+).
 
-    usb-status-lamp set ok
-    usb-status-lamp set ansi 2 --pattern breathe --brightness high
-    usb-status-lamp set rgb FF8000 --pattern double
-    usb-status-lamp status
-    usb-status-lamp run --check /usr/local/lib/usb-status-lamp/check-systemd.sh
+    nodi set ok
+    nodi set ansi 2 --pattern breathe --brightness high
+    nodi set rgb FF8000 --pattern double
+    nodi status
+    nodi run --check /usr/local/lib/nodi/check-systemd.sh
 
 The lamp takes a colour in one of two forms, each with a pattern and a
 brightness: one of 16 ANSI colours (report 0x01) or an RGB value (report
@@ -32,7 +32,7 @@ __version__ = "0.3.0"
 # pid.codes test PID: not unique. The name is checked as well.
 USB_VID = 0x1209
 USB_PID = 0x0001
-PRODUCT_NAME = "USB Status Lamp"
+PRODUCT_NAME = "Nodi"
 
 PROTOCOL_VERSION = 3
 
@@ -355,7 +355,7 @@ class HidrawTransport:
         except PermissionError:
             raise LampError(
                 "%s: permission denied (install the udev rule, or join the "
-                "usb-status-lamp group; see host/README.md)" % path
+                "nodi group; see host/README.md)" % path
             )
         except OSError as error:
             raise LampError("%s: %s" % (path, error.strerror))
@@ -395,29 +395,31 @@ def find_devices(sys_root="/sys", dev_root="/dev"):
         if props.get("HID_ID", "").upper() != wanted:
             continue
         # The test PID is shared with other people's prototypes: check the
-        # name too.
-        if PRODUCT_NAME.lower() not in props.get("HID_NAME", "").lower():
+        # name too. Linux makes HID_NAME "<manufacturer> <product>", so the
+        # product is the last word (a short name must not match "Nodicore").
+        name = props.get("HID_NAME", "").lower()
+        if name.rsplit(" ", 1)[-1] != PRODUCT_NAME.lower():
             continue
         found.append(os.path.join(dev_root, os.path.basename(entry)))
     return found
 
 
 def choose_device(device=None, devices=None):
-    """The hidraw path to use: the one given, else $USB_STATUS_LAMP_DEVICE,
+    """The hidraw path to use: the one given, else $NODI_DEVICE,
     else the only lamp plugged in. With several lamps there is no telling
     which one is meant, so one has to be named."""
     if device is None:
-        device = os.environ.get("USB_STATUS_LAMP_DEVICE")
+        device = os.environ.get("NODI_DEVICE")
     if device is not None:
         return device
     if devices is None:
         devices = find_devices()
     if not devices:
-        raise LampError("no USB status lamp found")
+        raise LampError("no Nodi found")
     if len(devices) > 1:
         raise LampError(
-            "%d USB status lamps found (%s): say which one with -d or "
-            "$USB_STATUS_LAMP_DEVICE" % (len(devices), ", ".join(devices))
+            "%d Nodi lamps found (%s): say which one with -d or "
+            "$NODI_DEVICE" % (len(devices), ", ".join(devices))
         )
     return devices[0]
 
@@ -609,11 +611,11 @@ def _tail(text):
 
 
 def log(message):
-    print("usb-status-lamp: " + message, file=sys.stderr, flush=True)
+    print("nodi: " + message, file=sys.stderr, flush=True)
 
 
 class Runner:
-    """The loop behind `usb-status-lamp run`.
+    """The loop behind `nodi run`.
 
     When the check fails, nothing is written. That is deliberate: the lamp
     then reaches its own timeout and shows "unknown", exactly as it does
@@ -722,14 +724,14 @@ class Runner:
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        prog="usb-status-lamp",
-        description="Drive the USB status lamp through /dev/hidraw.",
+        prog="nodi",
+        description="Drive Nodi, the USB status lamp, through /dev/hidraw.",
     )
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument(
         "-d",
         "--device",
-        help="hidraw node (default: $USB_STATUS_LAMP_DEVICE, else search)",
+        help="hidraw node (default: $NODI_DEVICE, else search)",
     )
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
     sub.required = True
@@ -743,13 +745,13 @@ def build_parser():
         description="WHAT is one of:\n"
         "  a preset           %s\n"
         "  ansi COLOUR        one of 16 ANSI colours, 0..15 or a name "
-        "(usb-status-lamp colors)\n"
+        "(nodi colors)\n"
         "  rgb RRGGBB         any colour, as hex or as R,G,B\n\n"
         "examples:\n"
-        "  usb-status-lamp set ok\n"
-        "  usb-status-lamp set ansi 2 --pattern breathe --brightness high\n"
-        "  usb-status-lamp set rgb FF8000 --pattern double\n"
-        "  usb-status-lamp set error blink\n"
+        "  nodi set ok\n"
+        "  nodi set ansi 2 --pattern breathe --brightness high\n"
+        "  nodi set rgb FF8000 --pattern double\n"
+        "  nodi set error blink\n"
         % " ".join(PRESETS),
     )
     _light_arguments(p)

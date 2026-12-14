@@ -24,7 +24,7 @@ KiCad 10 のプロジェクトは [`hardware/`](../hardware/)。回路図は [PD
 - **USB**: D+ / D− は U1 に直結 (プルアップは U1 の内蔵)。途中で U2 の足を通り抜ける
 - **ブートローダー**: 電源が入るときに D+ が V33 に引き上げられていると、CH552 は内蔵の USB ブートローダーで起動する。
   JP1 をピンセットなどでつないだまま挿すとそうなる。ふだんはホストからの命令で入れるので
-  (`usb-status-lamp bootloader`)、JP1 はファームが壊れたときのための保険
+  (`nodi bootloader`)、JP1 はファームが壊れたときのための保険
 - **使っていない足**: P1.4 / P1.5 / P1.6 / RST は未接続 (RST は内蔵プルダウン)
 - **消費電流の見積もり**: U1 が約 9 mA (16 MHz)、D1 は待機 0.5 mA、全開の白で約 15 mA (1 色 5 mA)、
   既定の上限 (128/255) の「標準」なら 2 mA 程度。USB には 100 mA で申告している。
@@ -167,7 +167,7 @@ CH552 が High と認識する電圧は 1.9 V 以上 (データシート 18.3。
 - D1 の在庫は LCSC で約 12,600 個 (2026-12-13 に確認。同じ日のうちに約 25,000 個と表示されたこともあり、変動が大きい)
 - D1 のランドは KiCad 標準の WS2812B-2020 用フットプリントではなく、XL-2020RGBC のデータシートの推奨寸法
   (0.85 × 0.75 mm のパッド、縦横とも 0.5 mm 間隔) で作った専用のもの
-  ([`hardware/lib/usb-status-lamp.pretty/`](../hardware/lib/usb-status-lamp.pretty/))。向きはデータシートの上面図と同じ
+  ([`hardware/lib/nodi.pretty/`](../hardware/lib/nodi.pretty/))。向きはデータシートの上面図と同じ
   (左上 DI、右上 GND、左下 VDD、右下 DO)
 - 在庫と区分 (Basic / Extended) は変わる。発注のときに見直す
 
@@ -177,9 +177,9 @@ CH552 が High と認識する電圧は 1.9 V 以上 (データシート 18.3。
 
 | ファイル | 使うところ |
 |---|---|
-| `usb-status-lamp-gerbers.zip` | 基板 (ガーバーとドリル) |
-| `usb-status-lamp-bom-jlcpcb.csv` | 実装: 部品表 |
-| `usb-status-lamp-cpl-jlcpcb.csv` | 実装: 配置 |
+| `nodi-gerbers.zip` | 基板 (ガーバーとドリル) |
+| `nodi-bom-jlcpcb.csv` | 実装: 部品表 |
+| `nodi-cpl-jlcpcb.csv` | 実装: 配置 |
 
 基板の設定で既定から変えるところ:
 

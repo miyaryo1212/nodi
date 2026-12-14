@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: CERN-OHL-P-2.0
-"""Write hardware/usb-status-lamp.kicad_pcb from the schematic's netlist.
+"""Write hardware/nodi.kicad_pcb from the schematic's netlist.
 
-    hardware/kicad.sh python3 gen/gen_pcb.py build/netlist.net usb-status-lamp.kicad_pcb
+    hardware/kicad.sh python3 gen/gen_pcb.py build/netlist.net nodi.kicad_pcb
 
 Needs KiCad's `pcbnew` Python module (hardware/kicad.sh provides it).
 
@@ -27,7 +27,7 @@ import pcbnew
 from pcbnew import B_Cu, F_Cu, FromMM, VECTOR2I
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PROJECT_LIB = os.path.join(HERE, "..", "lib", "usb-status-lamp.pretty")
+PROJECT_LIB = os.path.join(HERE, "..", "lib", "nodi.pretty")
 STOCK_LIBS = os.environ.get("KICAD_FOOTPRINT_DIR", "/usr/share/kicad/footprints")
 
 # ---- outline (keep in step with case/case.scad) ------------------------------
@@ -191,7 +191,7 @@ class Board:
             if ref not in PLACEMENT:
                 raise SystemExit("no placement for %s" % ref)
             nickname, name = comp["footprint"].split(":")
-            if nickname == "usb-status-lamp":
+            if nickname == "nodi":
                 directory = PROJECT_LIB
             else:
                 directory = os.path.join(STOCK_LIBS, nickname + ".pretty")
@@ -204,7 +204,7 @@ class Board:
             fp.SetPath(pcbnew.KIID_PATH(
                 "%s%s" % (comp["sheet_tstamps"], comp["uuid"])))
             fp.SetSheetname(comp["sheet_name"])
-            fp.SetSheetfile("usb-status-lamp.kicad_sch")
+            fp.SetSheetfile("nodi.kicad_sch")
             if comp["description"]:
                 fp.SetField("Description", comp["description"])
                 fp.GetField("Description").SetVisible(False)
@@ -477,7 +477,7 @@ def main(netlist_path, out_path):
     settings.SetAuxOrigin(P(0, BOARD_L))
 
     title = board.GetTitleBlock()
-    title.SetTitle("usb-status-lamp")
+    title.SetTitle("Nodi")
     title.SetDate("2026-12-13")
     title.SetRevision("0.1")
     title.SetComment(0, "2 layers, %.1f mm, ENIG. License: CERN-OHL-P-2.0"
@@ -490,9 +490,10 @@ def main(netlist_path, out_path):
 
     # markings
     b.text("BOOT", 11.65, 20.35, pcbnew.F_SilkS, 0.8, 0.12)
-    b.text("usb-status-lamp", CX, 15.3, pcbnew.B_SilkS, 1.0, 0.15,
-           mirrored=True)
-    b.text("v0.1  CERN-OHL-P", CX, 17.0, pcbnew.B_SilkS, 0.8, 0.12,
+    # the name, as large as the body behind the plug takes it (the vias
+    # are tented, so the silkscreen goes over them whole)
+    b.text("nodi", CX, 15.95, pcbnew.B_SilkS, 4.0, 0.5, mirrored=True)
+    b.text("v0.1  CERN-OHL-P", CX, 19.6, pcbnew.B_SilkS, 0.8, 0.12,
            mirrored=True)
     b.text("1.6 mm FR-4, ENIG", CX, 22.2, pcbnew.Cmts_User, 0.8, 0.12)
     b.text("plug contacts: no solder paste", CX, -1.2, pcbnew.Cmts_User,

@@ -4,7 +4,7 @@
 # Pictures for the documentation -> docs/img/
 # Run from hardware/ as:  ./kicad.sh sh gen/docs.sh   (or: make docs)
 set -eu
-NAME=usb-status-lamp
+NAME=nodi
 OUT=../docs/img
 mkdir -p "$OUT"
 

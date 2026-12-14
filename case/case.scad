@@ -1,4 +1,4 @@
-// usb-status-lamp: printed case
+// Nodi: printed case
 //
 // Two shells that close around the back of the board, leaving the plug
 // free. Made for translucent PETG: the whole case glows, and the roof is

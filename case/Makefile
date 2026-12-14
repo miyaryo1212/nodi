@@ -1,4 +1,4 @@
-# usb-status-lamp case (OpenSCAD)
+# Nodi case (OpenSCAD)
 #
 #   make          STL files -> stl/
 #   make check    board dimensions agree with the PCB; nothing collides

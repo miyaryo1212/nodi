@@ -10,7 +10,7 @@ path from main() with the USB interrupt arriving at that moment (two bytes
 of return address, then what the handler pushes and calls).
 
 An estimate, to compare with the figure the firmware measures (the stack
-line of `usb-status-lamp status`): calls into SDCC's library (multiply,
+line of `nodi status`): calls into SDCC's library (multiply,
 pointer access) are counted as their return address plus LIBRARY_GUESS
 bytes, and inline assembly is assumed not to push.
 """

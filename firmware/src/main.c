@@ -1,5 +1,5 @@
 /*
- * usb-status-lamp firmware for the WCH CH552E
+ * Nodi firmware for the WCH CH552E
  *
  * The host writes a colour as a HID Output report, either one of 16 ANSI
  * colours or an RGB value, with a pattern and a brightness; this shows it on

@@ -1,6 +1,6 @@
 # ホスト側 (Linux)
 
-`/dev/hidraw` に書く CLI ([`usb_status_lamp.py`](usb_status_lamp.py)、Python 3.8 以上、標準ライブラリだけ)、
+`/dev/hidraw` に書く CLI ([`nodi.py`](nodi.py)、Python 3.8 以上、標準ライブラリだけ)、
 root なしで書くための udev ルール、状態を定期的に書く systemd サービスの例。
 **実機ではまだ試していない** (テストは模擬のデバイスで動く)。
 
@@ -8,20 +8,20 @@ root なしで書くための udev ルール、状態を定期的に書く syste
 
 ```sh
 sudo make install
-sudo systemctl enable --now usb-status-lamp
+sudo systemctl enable --now nodi
 ```
 
 `make install` が置くもの:
 
 | 置き場所 | 中身 |
 |---|---|
-| `/usr/local/bin/usb-status-lamp` | CLI |
-| `/usr/local/lib/usb-status-lamp/check-systemd.sh` | 判定スクリプトの例 |
-| `/etc/udev/rules.d/60-usb-status-lamp.rules` | hidraw を `usb-status-lamp` グループに渡す。`/dev/usb-status-lamp` という名前を付ける。自動サスペンドを止める |
-| `/etc/sysusers.d/usb-status-lamp.conf` | サービス用のユーザー `usb-status-lamp` |
-| `/etc/systemd/system/usb-status-lamp.service` | サービス |
+| `/usr/local/bin/nodi` | CLI |
+| `/usr/local/lib/nodi/check-systemd.sh` | 判定スクリプトの例 |
+| `/etc/udev/rules.d/60-nodi.rules` | hidraw を `nodi` グループに渡す。`/dev/nodi` という名前を付ける。自動サスペンドを止める |
+| `/etc/sysusers.d/nodi.conf` | サービス用のユーザー `nodi` |
+| `/etc/systemd/system/nodi.service` | サービス |
 
-自分のユーザーで CLI を使うなら `sudo usermod -aG usb-status-lamp $USER` (入り直しが要る)。
+自分のユーザーで CLI を使うなら `sudo usermod -aG nodi $USER` (入り直しが要る)。
 
 ### 外す
 
@@ -31,41 +31,41 @@ sudo make uninstall
 
 これは次のことをする:
 
-1. サービスを止めて無効にする (`systemctl disable --now usb-status-lamp`)
+1. サービスを止めて無効にする (`systemctl disable --now nodi`)
 2. `make install` が置いた 5 つのファイル (上の表) **だけ**を消す。同じディレクトリにある自分のファイルには触らない
-   (`/usr/local/lib/usb-status-lamp/` は、空になったときだけ消す)
+   (`/usr/local/lib/nodi/` は、空になったときだけ消す)
 3. systemd と udev に読み直させる
 
-残るもの (要らなければ手で消す): サービス用のユーザーとグループ (`sudo userdel usb-status-lamp`)、
-`systemctl edit` で作った上書き (`/etc/systemd/system/usb-status-lamp.service.d/`)、自分の判定スクリプト。
+残るもの (要らなければ手で消す): サービス用のユーザーとグループ (`sudo userdel nodi`)、
+`systemctl edit` で作った上書き (`/etc/systemd/system/nodi.service.d/`)、自分の判定スクリプト。
 
-`make` を使わずに外すなら、`sudo systemctl disable --now usb-status-lamp` のあと、上の表の 5 つのファイルを消して
+`make` を使わずに外すなら、`sudo systemctl disable --now nodi` のあと、上の表の 5 つのファイルを消して
 `sudo systemctl daemon-reload && sudo udevadm control --reload`。
 
 ## コマンド
 
 ```sh
-usb-status-lamp list                 # つながっているランプの hidraw
-usb-status-lamp set ok               # プリセット
-usb-status-lamp set ansi 2 --pattern breathe --brightness high   # ANSI 16 色 (Report 0x01)
-usb-status-lamp set rgb FF8000 --pattern double                  # フルカラー (Report 0x02)
-usb-status-lamp off
-usb-status-lamp presets              # プリセットの一覧
-usb-status-lamp colors               # ANSI の色番号と名前
-usb-status-lamp status               # いまの表示、最後に書いた値、明るさの上限、タイムアウト、無視された書き込み
-usb-status-lamp limit 64             # 明るさの上限 0..255 (電源を入れ直すと既定の 128 に戻る)
-usb-status-lamp timeout 120          # 秒。0 で「不明」表示を止める
-usb-status-lamp bootloader           # ファームの書き換え用に USB ブートローダーへ
-usb-status-lamp run --check CMD      # 常駐: CMD を定期的に動かして、その出力のとおりに書く
+nodi list                 # つながっているランプの hidraw
+nodi set ok               # プリセット
+nodi set ansi 2 --pattern breathe --brightness high   # ANSI 16 色 (Report 0x01)
+nodi set rgb FF8000 --pattern double                  # フルカラー (Report 0x02)
+nodi off
+nodi presets              # プリセットの一覧
+nodi colors               # ANSI の色番号と名前
+nodi status               # いまの表示、最後に書いた値、明るさの上限、タイムアウト、無視された書き込み
+nodi limit 64             # 明るさの上限 0..255 (電源を入れ直すと既定の 128 に戻る)
+nodi timeout 120          # 秒。0 で「不明」表示を止める
+nodi bootloader           # ファームの書き換え用に USB ブートローダーへ
+nodi run --check CMD      # 常駐: CMD を定期的に動かして、その出力のとおりに書く
 ```
 
 デバイスは VID:PID と製品名で探す。**ランプが 2 台以上つながっているときは、どれを使うか指定しないとエラーになる**
-(黙って 1 台目を選ぶことはしない)。指定は `-d /dev/hidrawN` か環境変数 `USB_STATUS_LAMP_DEVICE`。
-`usb-status-lamp list` で一覧が出る。1 台だけなら udev ルールが作る `/dev/usb-status-lamp` も使える
+(黙って 1 台目を選ぶことはしない)。指定は `-d /dev/hidrawN` か環境変数 `NODI_DEVICE`。
+`nodi list` で一覧が出る。1 台だけなら udev ルールが作る `/dev/nodi` も使える
 (2 台以上あると、この名前は最後に見つかった 1 台を指す)。
 
 **`set` で書いた表示は、書き続けないとタイムアウト (既定 60 秒) で「不明」に変わる。**
-手で試すだけなら `usb-status-lamp timeout 0` で止められる。
+手で試すだけなら `nodi timeout 0` で止められる。
 
 ### `set` の書き方
 
@@ -83,7 +83,7 @@ usb-status-lamp run --check CMD      # 常駐: CMD を定期的に動かして�
 ### プリセット
 
 `ok` や `error` は**このコマンドの中の名前**で、ランプは知らない。ランプには色・光り方・明るさとして届く。
-変えたいときは [`usb_status_lamp.py`](usb_status_lamp.py) の `PRESETS` を直す (ファームは書き換えなくてよい)。
+変えたいときは [`nodi.py`](nodi.py) の `PRESETS` を直す (ファームは書き換えなくてよい)。
 
 | 名前 | 色 (ANSI) | 光り方 | 明るさ | 送るレポート | 用途 |
 |---|---|---|---|---|---|
@@ -99,12 +99,12 @@ usb-status-lamp run --check CMD      # 常駐: CMD を定期的に動かして�
 
 ### 明るさ
 
-`--brightness` の 4 段階は**明るさの上限**に対する割合。上限は `usb-status-lamp limit N` (0〜255、既定 128) で変える。
+`--brightness` の 4 段階は**明るさの上限**に対する割合。上限は `nodi limit N` (0〜255、既定 128) で変える。
 全体を暗くしたいとき (夜など) は上限を下げると、4 段階が一緒に暗くなる。たとえば cron や systemd timer で:
 
 ```sh
-usb-status-lamp limit 30     # 夜
-usb-status-lamp limit 128    # 朝
+nodi limit 30     # 夜
+nodi limit 128    # 朝
 ```
 
 上限はランプの電源を入れ直すと既定に戻る。常駐させるなら `run --limit N` で、つながるたびに設定し直す。
@@ -130,27 +130,27 @@ usb-status-lamp limit 128    # 朝
 | `maintenance` (rescue / emergency) | `maintenance` (青) |
 | それ以外・`systemctl` が失敗 | 書かない (→「不明」) |
 
-自分の判定を使うには、スクリプトを**インストール先の外** (たとえば `/etc/usb-status-lamp/`) に置いて、
+自分の判定を使うには、スクリプトを**インストール先の外** (たとえば `/etc/nodi/`) に置いて、
 unit の `ExecStart` を上書きする:
 
 ```sh
-sudo install -D -m 0755 my-check.sh /etc/usb-status-lamp/my-check.sh
-sudo systemctl edit usb-status-lamp
+sudo install -D -m 0755 my-check.sh /etc/nodi/my-check.sh
+sudo systemctl edit nodi
 ```
 
 ```ini
 [Service]
 ExecStart=
-ExecStart=/usr/local/bin/usb-status-lamp run --interval 20 --check /etc/usb-status-lamp/my-check.sh
+ExecStart=/usr/local/bin/nodi run --interval 20 --check /etc/nodi/my-check.sh
 ```
 
-`/usr/local/lib/usb-status-lamp/` は付属の例の置き場所なので、自分のスクリプトはそこに置かない
+`/usr/local/lib/nodi/` は付属の例の置き場所なので、自分のスクリプトはそこに置かない
 (`make uninstall` は自分のファイルを消さないが、付属の例は `make install` のたびに上書きされる)。
 
-サービスは権限のないユーザー `usb-status-lamp` で動く。unit の `DevicePolicy=closed` と `DeviceAllow=char-hidraw rw`
+サービスは権限のないユーザー `nodi` で動く。unit の `DevicePolicy=closed` と `DeviceAllow=char-hidraw rw`
 は、デバイスのうち **hidraw という種類全体** (ランプ以外の HID 機器の hidraw も含む) への道を開けているだけで、
 ランプ 1 台に絞ってはいない。実際に開けるのがランプだけなのは、ファイルの権限による: udev ルールがランプの hidraw を
-`usb-status-lamp` グループに渡し、ほかの hidraw は root のものだから。このユーザーをほかのグループに入れたり、
+`nodi` グループに渡し、ほかの hidraw は root のものだから。このユーザーをほかのグループに入れたり、
 ほかの hidraw の権限を緩めたりすると、その分も見えるようになる。
 判定スクリプトがほかのデバイスや書き込みを必要とするなら、unit の制限 (`ProtectSystem=` など) も合わせて緩める。
 

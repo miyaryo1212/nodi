@@ -1,14 +1,14 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 #
-# Example check for `usb-status-lamp run --check ...`.
+# Example check for `nodi run --check ...`.
 #
 # Contract: print one line saying what to show, written like the arguments
-# of `usb-status-lamp set`, and exit 0. For example:
+# of `nodi set`, and exit 0. For example:
 #
-#     ok                              a preset (usb-status-lamp presets)
+#     ok                              a preset (nodi presets)
 #     error blink                     a preset with another pattern
-#     ansi 2 --pattern breathe        an ANSI colour (usb-status-lamp colors)
+#     ansi 2 --pattern breathe        an ANSI colour (nodi colors)
 #     rgb FF8000 --brightness high    any colour
 #
 # If the script prints nothing useful or exits non-zero, nothing is written

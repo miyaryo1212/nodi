@@ -5,14 +5,14 @@
 	(uuid "cb9cbd87-cd61-5b47-9d15-79e409306160")
 	(paper "A4")
 	(title_block
-		(title "usb-status-lamp")
+		(title "Nodi")
 		(date "2026-12-13")
 		(rev "0.1")
 		(comment 1 "USB HID status lamp: CH552E + WS2812-type RGB LED")
 		(comment 2 "License: CERN-OHL-P-2.0")
 	)
 	(lib_symbols
-		(symbol "usb-status-lamp:+5V"
+		(symbol "nodi:+5V"
 			(power global)
 			(pin_numbers
 				(hide yes)
@@ -128,7 +128,7 @@
 			)
 			(embedded_fonts no)
 		)
-		(symbol "usb-status-lamp:BootPads"
+		(symbol "nodi:BootPads"
 			(pin_numbers
 				(hide yes)
 			)
@@ -163,7 +163,7 @@
 					(justify left)
 				)
 			)
-			(property "Footprint" "usb-status-lamp:BootPads_P1.0mm"
+			(property "Footprint" "nodi:BootPads_P1.0mm"
 				(at 0 0 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -286,7 +286,7 @@
 			)
 			(embedded_fonts no)
 		)
-		(symbol "usb-status-lamp:C"
+		(symbol "nodi:C"
 			(pin_numbers
 				(hide yes)
 			)
@@ -420,7 +420,7 @@
 			)
 			(embedded_fonts no)
 		)
-		(symbol "usb-status-lamp:CH552E"
+		(symbol "nodi:CH552E"
 			(pin_names
 				(offset 1.016)
 			)
@@ -681,7 +681,7 @@
 			)
 			(embedded_fonts no)
 		)
-		(symbol "usb-status-lamp:GND"
+		(symbol "nodi:GND"
 			(power global)
 			(pin_numbers
 				(hide yes)
@@ -785,7 +785,7 @@
 			)
 			(embedded_fonts no)
 		)
-		(symbol "usb-status-lamp:PWR_FLAG"
+		(symbol "nodi:PWR_FLAG"
 			(power global)
 			(pin_numbers
 				(hide yes)
@@ -889,7 +889,7 @@
 			)
 			(embedded_fonts no)
 		)
-		(symbol "usb-status-lamp:R"
+		(symbol "nodi:R"
 			(pin_numbers
 				(hide yes)
 			)
@@ -1010,7 +1010,7 @@
 			)
 			(embedded_fonts no)
 		)
-		(symbol "usb-status-lamp:USBLC6-2SC6"
+		(symbol "nodi:USBLC6-2SC6"
 			(pin_names
 				(offset 1.016)
 			)
@@ -1199,7 +1199,7 @@
 			)
 			(embedded_fonts no)
 		)
-		(symbol "usb-status-lamp:USB_A_Plug_PCB"
+		(symbol "nodi:USB_A_Plug_PCB"
 			(pin_names
 				(offset 1.016)
 			)
@@ -1230,7 +1230,7 @@
 					(justify left)
 				)
 			)
-			(property "Footprint" "usb-status-lamp:USB_A_Plug_PCB_Edge_1.6mm"
+			(property "Footprint" "nodi:USB_A_Plug_PCB_Edge_1.6mm"
 				(at 0 0 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -1352,7 +1352,7 @@
 			)
 			(embedded_fonts no)
 		)
-		(symbol "usb-status-lamp:WS2812B-2020"
+		(symbol "nodi:WS2812B-2020"
 			(pin_names
 				(offset 1.016)
 			)
@@ -1383,7 +1383,7 @@
 					(justify left)
 				)
 			)
-			(property "Footprint" "usb-status-lamp:LED_XL-2020RGBC_2.0x2.0mm"
+			(property "Footprint" "nodi:LED_XL-2020RGBC_2.0x2.0mm"
 				(at 0 0 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -1554,17 +1554,6 @@
 		)
 		(uuid "86880fc4-a0b7-57e6-9f94-079bcb56e845")
 	)
-	(text "nor after `usb-status-lamp bootloader`."
-		(exclude_from_sim no)
-		(at 97.79 157.48 0)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify left bottom)
-		)
-		(uuid "00c4fb6c-f368-591d-a01c-e26eae9cf582")
-	)
 	(text "Status LED"
 		(exclude_from_sim no)
 		(at 176.53 59.69 0)
@@ -1586,6 +1575,17 @@
 			(justify left bottom)
 		)
 		(uuid "14b59f98-9533-57bb-a7bc-f2ccff6b9eee")
+	)
+	(text "nor after `nodi bootloader`."
+		(exclude_from_sim no)
+		(at 97.79 157.48 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "15ff7039-344d-55eb-bd70-04f3ebb15ec8")
 	)
 	(text "Bridge JP1 while plugging in. Not needed for a blank chip,"
 		(exclude_from_sim no)
@@ -1620,17 +1620,6 @@
 		)
 		(uuid "8774e3bf-bb6c-53b1-8f89-fea127edb705")
 	)
-	(text "usb-status-lamp: the state of a machine as one coloured light."
-		(exclude_from_sim no)
-		(at 22.86 45.72 0)
-		(effects
-			(font
-				(size 2 2)
-			)
-			(justify left bottom)
-		)
-		(uuid "8c9f116f-09f4-5b35-8d27-a9649413f0e5")
-	)
 	(text "MCU: USB full speed without a crystal, 5 V supply"
 		(exclude_from_sim no)
 		(at 97.79 59.69 0)
@@ -1641,6 +1630,17 @@
 			(justify left bottom)
 		)
 		(uuid "931765a4-a0f3-5bfc-be5f-8c0aa04c5d41")
+	)
+	(text "Nodi: the state of a machine as one coloured light."
+		(exclude_from_sim no)
+		(at 22.86 45.72 0)
+		(effects
+			(font
+				(size 2 2)
+			)
+			(justify left bottom)
+		)
+		(uuid "fe60b5dd-a13c-5200-935e-6c4ac93d54c0")
 	)
 	(junction
 		(at 132.08 76.2)
@@ -2195,7 +2195,7 @@
 		(uuid "d2323a4d-e505-5fa3-af22-5be317141b07")
 	)
 	(symbol
-		(lib_id "usb-status-lamp:GND")
+		(lib_id "nodi:GND")
 		(at 200.66 104.14 0)
 		(unit 1)
 		(body_style 1)
@@ -2266,7 +2266,7 @@
 			(uuid "3c937afa-3cee-55fb-b206-b133059f3170")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "#PWR13")
 					(unit 1)
@@ -2275,7 +2275,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:GND")
+		(lib_id "nodi:GND")
 		(at 58.42 111.76 0)
 		(unit 1)
 		(body_style 1)
@@ -2346,7 +2346,7 @@
 			(uuid "81b4bd30-5af7-59fb-9e3a-6643d5333b6f")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "#PWR04")
 					(unit 1)
@@ -2355,7 +2355,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:CH552E")
+		(lib_id "nodi:CH552E")
 		(at 134.62 91.44 0)
 		(unit 1)
 		(body_style 1)
@@ -2478,7 +2478,7 @@
 			(uuid "cbcd8639-1095-5c8d-ab96-82438d9bc4ec")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "U1")
 					(unit 1)
@@ -2487,7 +2487,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:C")
+		(lib_id "nodi:C")
 		(at 106.68 80.01 0)
 		(unit 1)
 		(body_style 1)
@@ -2586,7 +2586,7 @@
 			(uuid "5eb888e3-940f-517c-8480-deba07f57bfa")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "C1")
 					(unit 1)
@@ -2595,7 +2595,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:GND")
+		(lib_id "nodi:GND")
 		(at 49.53 95.25 0)
 		(unit 1)
 		(body_style 1)
@@ -2666,7 +2666,7 @@
 			(uuid "67b2fa11-1b38-5ce2-89d9-0b758447bf3b")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "#PWR02")
 					(unit 1)
@@ -2675,7 +2675,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:BootPads")
+		(lib_id "nodi:BootPads")
 		(at 139.7 148.59 0)
 		(unit 1)
 		(body_style 1)
@@ -2707,7 +2707,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "usb-status-lamp:BootPads_P1.0mm"
+		(property "Footprint" "nodi:BootPads_P1.0mm"
 			(at 139.7 148.59 0)
 			(hide yes)
 			(show_name no)
@@ -2750,7 +2750,7 @@
 			(uuid "875b2d47-3a6a-5038-b1b7-5d98e2405de0")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "JP1")
 					(unit 1)
@@ -2759,7 +2759,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:PWR_FLAG")
+		(lib_id "nodi:PWR_FLAG")
 		(at 40.64 111.76 0)
 		(unit 1)
 		(body_style 1)
@@ -2830,7 +2830,7 @@
 			(uuid "34e6d4f4-22b8-50e8-bf57-0e2412ea9b60")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "#FLG01")
 					(unit 1)
@@ -2839,7 +2839,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:USBLC6-2SC6")
+		(lib_id "nodi:USBLC6-2SC6")
 		(at 73.66 88.9 0)
 		(unit 1)
 		(body_style 1)
@@ -2950,7 +2950,7 @@
 			(uuid "ef565a4e-5548-570b-9331-6ab9e1a0456f")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "U2")
 					(unit 1)
@@ -2959,7 +2959,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:+5V")
+		(lib_id "nodi:+5V")
 		(at 83.82 104.14 0)
 		(unit 1)
 		(body_style 1)
@@ -3030,7 +3030,7 @@
 			(uuid "b56ac052-b063-517d-90af-c8e0a7aaa4e7")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "#PWR07")
 					(unit 1)
@@ -3039,7 +3039,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:+5V")
+		(lib_id "nodi:+5V")
 		(at 200.66 76.2 0)
 		(unit 1)
 		(body_style 1)
@@ -3110,7 +3110,7 @@
 			(uuid "dafef729-300f-55ce-81c0-cd1e2da58238")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "#PWR14")
 					(unit 1)
@@ -3119,7 +3119,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:C")
+		(lib_id "nodi:C")
 		(at 215.9 82.55 0)
 		(unit 1)
 		(body_style 1)
@@ -3218,7 +3218,7 @@
 			(uuid "df6d6d28-dab6-5550-9cf8-f785c98a3fc2")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "C3")
 					(unit 1)
@@ -3227,7 +3227,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:+5V")
+		(lib_id "nodi:+5V")
 		(at 132.08 73.66 0)
 		(unit 1)
 		(body_style 1)
@@ -3298,7 +3298,7 @@
 			(uuid "684cae48-691b-59b0-b7f1-95a182da0d3a")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "#PWR10")
 					(unit 1)
@@ -3307,7 +3307,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:GND")
+		(lib_id "nodi:GND")
 		(at 134.62 106.68 0)
 		(unit 1)
 		(body_style 1)
@@ -3378,7 +3378,7 @@
 			(uuid "595b7dc1-5f7d-5236-8cc0-50be361c4d33")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "#PWR09")
 					(unit 1)
@@ -3387,7 +3387,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:GND")
+		(lib_id "nodi:GND")
 		(at 157.48 85.09 0)
 		(unit 1)
 		(body_style 1)
@@ -3458,7 +3458,7 @@
 			(uuid "cb54a2b8-41fc-5d6a-b706-e95173f17290")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "#PWR12")
 					(unit 1)
@@ -3467,7 +3467,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:+5V")
+		(lib_id "nodi:+5V")
 		(at 30.48 111.76 0)
 		(unit 1)
 		(body_style 1)
@@ -3538,7 +3538,7 @@
 			(uuid "9b94d1d9-1477-5b5b-aec3-2d4f42226f9a")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "#PWR03")
 					(unit 1)
@@ -3547,7 +3547,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:USB_A_Plug_PCB")
+		(lib_id "nodi:USB_A_Plug_PCB")
 		(at 38.1 88.9 0)
 		(unit 1)
 		(body_style 1)
@@ -3579,7 +3579,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "usb-status-lamp:USB_A_Plug_PCB_Edge_1.6mm"
+		(property "Footprint" "nodi:USB_A_Plug_PCB_Edge_1.6mm"
 			(at 38.1 88.9 0)
 			(hide yes)
 			(show_name no)
@@ -3628,7 +3628,7 @@
 			(uuid "56793c90-b4c5-5e4c-9a25-a909bf2b0160")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "J1")
 					(unit 1)
@@ -3637,7 +3637,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:PWR_FLAG")
+		(lib_id "nodi:PWR_FLAG")
 		(at 68.58 111.76 0)
 		(unit 1)
 		(body_style 1)
@@ -3708,7 +3708,7 @@
 			(uuid "1fc8aa4b-0f2d-5f68-8d8f-e100af32403c")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "#FLG02")
 					(unit 1)
@@ -3717,7 +3717,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:GND")
+		(lib_id "nodi:GND")
 		(at 106.68 85.09 0)
 		(unit 1)
 		(body_style 1)
@@ -3788,7 +3788,7 @@
 			(uuid "6ae1ebae-93e5-542d-b9e6-2871fd887eef")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "#PWR11")
 					(unit 1)
@@ -3797,7 +3797,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:GND")
+		(lib_id "nodi:GND")
 		(at 215.9 87.63 0)
 		(unit 1)
 		(body_style 1)
@@ -3868,7 +3868,7 @@
 			(uuid "6235ad46-301a-5216-8bbe-8c16587d6aef")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "#PWR15")
 					(unit 1)
@@ -3877,7 +3877,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:R")
+		(lib_id "nodi:R")
 		(at 124.46 142.24 0)
 		(unit 1)
 		(body_style 1)
@@ -3976,7 +3976,7 @@
 			(uuid "a9c6c53c-e0a2-5af5-ba04-ca72167d62da")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "R1")
 					(unit 1)
@@ -3985,7 +3985,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:+5V")
+		(lib_id "nodi:+5V")
 		(at 49.53 85.09 0)
 		(unit 1)
 		(body_style 1)
@@ -4056,7 +4056,7 @@
 			(uuid "0d0f3d0a-5c03-5e77-9bc2-ac497df902ed")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "#PWR01")
 					(unit 1)
@@ -4065,7 +4065,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:C")
+		(lib_id "nodi:C")
 		(at 157.48 80.01 0)
 		(unit 1)
 		(body_style 1)
@@ -4164,7 +4164,7 @@
 			(uuid "45b4d48c-1867-511d-bcb9-cfd51d82a9cb")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "C2")
 					(unit 1)
@@ -4173,7 +4173,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:GND")
+		(lib_id "nodi:GND")
 		(at 83.82 114.3 0)
 		(unit 1)
 		(body_style 1)
@@ -4244,7 +4244,7 @@
 			(uuid "65fd1caf-cb16-5bab-80ac-1458460fac67")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "#PWR08")
 					(unit 1)
@@ -4253,7 +4253,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:WS2812B-2020")
+		(lib_id "nodi:WS2812B-2020")
 		(at 200.66 91.44 0)
 		(unit 1)
 		(body_style 1)
@@ -4285,7 +4285,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "usb-status-lamp:LED_XL-2020RGBC_2.0x2.0mm"
+		(property "Footprint" "nodi:LED_XL-2020RGBC_2.0x2.0mm"
 			(at 200.66 91.44 0)
 			(hide yes)
 			(show_name no)
@@ -4358,7 +4358,7 @@
 			(uuid "dc2eef0b-bd28-5aeb-bdd8-ab2fc4c21ac7")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "D1")
 					(unit 1)
@@ -4367,7 +4367,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:+5V")
+		(lib_id "nodi:+5V")
 		(at 73.66 76.2 0)
 		(unit 1)
 		(body_style 1)
@@ -4438,7 +4438,7 @@
 			(uuid "1fc4e188-50a3-5827-ad9d-28e5533bba62")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "#PWR05")
 					(unit 1)
@@ -4447,7 +4447,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:C")
+		(lib_id "nodi:C")
 		(at 83.82 109.22 0)
 		(unit 1)
 		(body_style 1)
@@ -4546,7 +4546,7 @@
 			(uuid "717e479d-3f25-5146-b30b-8461b7d02b81")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "C4")
 					(unit 1)
@@ -4555,7 +4555,7 @@
 		)
 	)
 	(symbol
-		(lib_id "usb-status-lamp:GND")
+		(lib_id "nodi:GND")
 		(at 73.66 101.6 0)
 		(unit 1)
 		(body_style 1)
@@ -4626,7 +4626,7 @@
 			(uuid "6f4c2d15-117c-5125-abf7-1f3292d4302b")
 		)
 		(instances
-			(project "usb-status-lamp"
+			(project "nodi"
 				(path "/cb9cbd87-cd61-5b47-9d15-79e409306160"
 					(reference "#PWR06")
 					(unit 1)

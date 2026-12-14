@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: CERN-OHL-P-2.0
-"""Write hardware/usb-status-lamp.kicad_sch.
+"""Write hardware/nodi.kicad_sch.
 
 The schematic is small enough to describe as data: where each symbol sits
 and which net each pin is on. Pins get a short wire stub and a net label
@@ -20,9 +20,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import gen_symbols  # noqa: E402
 
-OUT = os.path.join(HERE, "..", "usb-status-lamp.kicad_sch")
-PROJECT = "usb-status-lamp"
-LIB = "usb-status-lamp"
+OUT = os.path.join(HERE, "..", "nodi.kicad_sch")
+PROJECT = "nodi"
+LIB = "nodi"
 NAMESPACE = uuid.UUID("6f3d2f0e-7d1a-4c1e-9a53-75e2a0c0de01")
 G = 1.27  # schematic grid
 
@@ -219,12 +219,12 @@ class Schematic:
             symbols.append("    " + block.replace("\n", "\n  "))
         return "\n".join(
             [
-                "(kicad_sch (version 20231120) (generator \"usb-status-lamp\")"
+                "(kicad_sch (version 20231120) (generator \"nodi\")"
                 " (generator_version \"8.0\")",
                 "  (uuid %s)" % quote(ROOT_UUID),
                 '  (paper "A4")',
                 "  (title_block",
-                '    (title "usb-status-lamp")',
+                '    (title "Nodi")',
                 '    (date "2026-12-13")',
                 '    (rev "0.1")',
                 '    (comment 1 "USB HID status lamp: CH552E + WS2812-type RGB LED")',
@@ -331,7 +331,7 @@ def build():
     s.text("Bootloader: D+ pulled to V33 at power-up", at(77, 103), 1.6)
     s.text("Bridge JP1 while plugging in. Not needed for a blank chip,",
            at(77, 122))
-    s.text("nor after `usb-status-lamp bootloader`.", at(77, 124))
+    s.text("nor after `nodi bootloader`.", at(77, 124))
     # 4.7k, not the 10k often seen: against the host's 15k pull-down on D+
     # it has to lift the pin above the CH552's input-high level (1.9 V)
     # with V33 at its minimum; 10k only reaches 1.88 V there.
@@ -370,7 +370,7 @@ def build():
     s.junction(vdd_top)
     s.supply(c3["2"], "down", "GND", 1)
 
-    s.text("usb-status-lamp: the state of a machine as one coloured light.",
+    s.text("Nodi: the state of a machine as one coloured light.",
            at(18, 36), 2.0)
     s.text("USB VID/PID, colours and timing live in the firmware "
            "(firmware/src/config.h).", at(18, 40))

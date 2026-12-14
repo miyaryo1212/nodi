@@ -27,8 +27,8 @@ jobs:
         with:
           name: firmware
           path: |
-            firmware/build/usb-status-lamp.bin
-            firmware/build/usb-status-lamp.hex
+            firmware/build/nodi.bin
+            firmware/build/nodi.hex
 
   host:
     name: Host CLI (Python ${{ matrix.python }})
