@@ -14,7 +14,7 @@
 
 [Unit]
 Description=Nodi status lamp updater
-Documentation=https://github.com/miyaryo1212/usb-status-lamp
+Documentation=https://github.com/miyaryo1212/nodi
 
 [Service]
 Type=exec

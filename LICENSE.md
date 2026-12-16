@@ -36,7 +36,7 @@ Both sections refer to "Notices". For the design in `hardware/` and `case/`, the
     PARTICULAR PURPOSE. Please see the CERN-OHL-P v2 for applicable
     conditions.
 
-    Source location: https://github.com/miyaryo1212/usb-status-lamp
+    Source location: https://github.com/miyaryo1212/nodi
 
 The same Notices are in this file only, not repeated inside each KiCad or OpenSCAD file; the
 text files among them carry an SPDX line that points here through the table above. If you pass
