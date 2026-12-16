@@ -116,7 +116,7 @@ nodi timeout 120
 
 0. **先に [docs/prototype-checklist.md](docs/prototype-checklist.md) を読む。** 発注のときに確かめることと、届いてから通電する前に確かめることがある
 1. **基板**: [`hardware/fab/`](hardware/fab/) のガーバー・BOM・配置ファイルを JLCPCB に出す。
-   板厚 **1.6 mm**・ENIG・Economic PCBA で、実装つきの 5 枚を一度に出す。届いたら通電する前に端子を確かめる。設定と注意は [docs/hardware.md](docs/hardware.md)
+   板厚 **1.6 mm**・ENIG・Standard PCBA (D1 が Economic では載らないため) で、実装つきの 5 枚を一度に出す。届いたら通電する前に端子を確かめる。設定と注意は [docs/hardware.md](docs/hardware.md)
 2. **ファーム**: `cd firmware && make && make flash`。未書き込みのチップは挿すだけで USB ブートローダーになる。
    手順は [firmware/README.md](firmware/README.md)
 3. **ケース**: [`case/stl/`](case/stl/) のトレイ・ふた・裏当て板を Translucent PETG で印刷する。

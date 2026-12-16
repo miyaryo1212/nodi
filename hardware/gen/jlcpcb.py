@@ -6,11 +6,11 @@ and zip the gerbers.
     jlcpcb.py <dir with gerbers/, bom.csv, pos.csv> <output dir> <name>
 
 Rotations are KiCad's (counter-clockwise, 0 = as drawn in the library).
-JLCPCB's own part library does not always use the same zero, so the
-ROTATION_OFFSET table below can correct a footprint. It is empty: the
-offsets have NOT been checked against JLCPCB's placement preview yet.
-Check every part in that preview before paying, above all the polarised
-ones (U1, U2, D1).
+JLCPCB's CPL uses the same direction (its pick-and-place help page:
+"Positive values are counter clockwise"), but its part library does not
+always use the same zero, so the ROTATION_OFFSET table below corrects
+those footprints. Check every part in the placement preview before
+paying, above all the polarised ones (U1, U2, D1).
 """
 
 import csv
@@ -19,7 +19,19 @@ import sys
 import zipfile
 
 # footprint name prefix -> degrees to add to KiCad's rotation
-ROTATION_OFFSET = {}
+# (counter-clockwise; 270 = a quarter turn clockwise seen from the top).
+#
+# Checked against JLCPCB's placement preview on 2026-12-16 (Standard PCBA):
+# without an offset, U1 (MSOP-10) and U2 (SOT-23-6) were drawn a quarter
+# turn counter-clockwise from their pads. With 270 their pin 1 lands on the
+# pad by the silk triangle (U1 top left, U2 top right). The same values are
+# in the rotation table of JLCKicadTools / kicad-jlcpcb-tools ("^SOT-23"
+# -90, and 270 for the related "^VSSOP-10_", "^TSSOP-", "^SOIC-").
+# D1 and the 0402 parts were right as they are: no entry.
+ROTATION_OFFSET = {
+    "MSOP-10": 270,
+    "SOT-23-6": 270,
+}
 
 
 def read(path):

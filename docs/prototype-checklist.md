@@ -1,7 +1,7 @@
 # 発注前と試作のチェックリスト
 
 この設計はまだ 1 枚も作っていない。ソフト上の検査で分かること ([verification.md](verification.md) の「確認した」) は
-済んでいる。**最初の発注は、実装つきの 5 枚を一度に出す** (JLCPCB の Economic PCBA、板厚 1.6 mm、ENIG)。
+済んでいる。**最初の発注は、実装つきの 5 枚を一度に出す** (JLCPCB の Standard PCBA、板厚 1.6 mm、ENIG 1U")。
 部品を載せない基板で先に端子を試す回は設けない。そのぶん、届いた基板は**通電する前に**端子を確かめる。
 
 上から順に進める。結果はこのファイルのチェック欄と、[verification.md](verification.md) に書き足していく。
@@ -10,20 +10,31 @@
 
 設定は [hardware.md](hardware.md) の「発注」。
 
-- [ ] **Economic PCBA を選べること**: 板厚 1.6 mm、ENIG (既定の OSP から変える)、PCB Assembly で Economic を選べていること。
-      14 × 21 mm は Economic の下限 (10 × 10 mm) より大きいので、自分で面付けはしない
-- [ ] **値段**: 基板 5 枚 + 実装 5 枚 + 部品 + 送料の合計を見る (目安 50 ドル前後)。大きく違うなら、どの項目かを確かめてから出す
+- [x] **設定**: 板厚 1.6 mm、ENIG 1U" (既定の OSP から変える)、Edge Rails は Added by JLCPCB (70 × 71 mm になる)、
+      PCB Assembly は **Standard**、Confirm Parts Placement と Confirm Production file は Yes。
+      D1 (C5349955) が Standard Only なので、Economic PCBA は選べない
+- [ ] **値段**: 基板 5 枚 + 実装 5 枚 + 部品 + 送料の合計を見る。前の目安 (50 ドル前後) は Economic PCBA で
+      見積もったもので、Standard PCBA とレールのぶん高くなる。大きく違うなら、どの項目かを確かめてから出す
 - [ ] **U2 (USBLC6-2SC6、C7519) の在庫**: 足りないと実装されずに届く。ほかの部品 (とくに在庫の変動が大きい D1) の
       在庫と区分 (Basic / Extended) も見る
-- [ ] **実装プレビューで、向きのある部品の 1 番ピンを確かめる**: U1 (CH552E)、U2 (USBLC6)、D1 (LED)。
-      配置ファイルの角度は KiCad のもので、JLCPCB の部品ライブラリと 0° の向きが違う部品がある
+- [x] **実装プレビューで、向きのある部品の 1 番ピンを確かめる**: U1 (CH552E)、U2 (USBLC6)、D1 (LED)。
+      配置ファイルの角度は KiCad のもので、JLCPCB の部品ライブラリと 0° の向きが違う部品がある。
+      2026-12-16 に見た (Standard PCBA のプレビュー): **U1 と U2 が 90° ずれていた** (部品の足がパッドと直角)。
+      どちらも上から見て時計回りに 90° 回すと合う (U1 は 1 番ピンが左上、U2 は右上の、シルクの三角のパッド)。
+      D1 と 0402 の部品は合っていた
 - [ ] 違っていた分を [`hardware/gen/jlcpcb.py`](../hardware/gen/jlcpcb.py) の `ROTATION_OFFSET` に書き、
-      `make -C hardware fab` で配置ファイルを作り直して、もう一度プレビューで確かめる (画面で回すだけで済ませない)
+      `make -C hardware fab` で配置ファイルを作り直して、もう一度プレビューで確かめる (画面で回すだけで済ませない)。
+      **書いて作り直した** (MSOP-10 と SOT-23-6 に 270。配置ファイルの角度は U1 270、U2 180 になった)。
+      残りは、作り直した配置ファイルを上げてプレビューで U1 と U2 を見直すこと
 - [ ] D1 のランドが部品と合っていること (専用フットプリント。プレビューで部品の外形とパッドの重なりを見る)
 - [ ] ガーバーのプレビューで、外形 (段と角) と端子が意図どおりであること
-- [ ] **JLCPCB が面付けする場合に備えて、切り離しのミシン目や V カットを、基板の左辺と下辺に置かない**:
+- [x] **レールのタブやミシン目、V カットを、基板の左辺と下辺と差し込み部の縁に置かないよう頼む**:
       C3 と U1 が左辺から、D1 が下辺から 0.6〜0.8 mm のところにあり、割るときの力がかかる。
-      置くなら右辺 (部品が無く、BOOT のパッドまで 1.6 mm ある)。差し込み部の縁にも置かない (残りがソケットに当たる)
+      差し込み部の縁は残りがソケットに当たる。右辺は部品が無く、BOOT のパッドまで 1.6 mm ある。
+      備考 (Remark) に書いた: "Please attach breakaway tabs only to the right edge. Do not place tabs or V-cuts
+      on the left edge, the bottom edge, or the USB plug edge (top)."
+- [ ] **Confirm Production file で届く製造データで、タブが右辺だけにあることを確かめてから承認する**
+- [ ] **Confirm Parts Placement で届く配置で、U1 / U2 / D1 の 1 番ピンをもう一度確かめてから承認する**
 
 ## 2. 届いたら、通電する前に端子を確かめる
 
