@@ -109,8 +109,8 @@ CH552 が High と認識する電圧は 1.9 V 以上 (データシート 18.3。
 | | |
 |---|---|
 | 外形 | 本体 14 × 8 mm + 差し込み部 12 × 13 mm、全長 21 mm |
-| 層・厚さ | 2 層、**1.6 mm** (JLCPCB の Economic PCBA は 0.8〜1.6 mm の基板しか受けない) |
-| 表面処理 | ENIG (下の「端子」を参照) |
+| 層・厚さ | 2 層、**1.6 mm** (理由は下の「発注」) |
+| 表面処理 | ENIG 1U" (下の「端子」を参照) |
 | 最小の線幅 / 間隔 | 0.2 mm / 0.15 mm |
 | ビア | 穴 0.3 mm / 径 0.6 mm、14 個 |
 | 部品 | 8 個、すべて表面 (片面実装)。裏面は GND ベタ |
@@ -131,7 +131,7 @@ CH552 が High と認識する電圧は 1.9 V 以上 (データシート 18.3。
   接点の中心は ±3.5 / ±1.0 mm、幅 1.5 / 1.0 mm、長さ 7.5 / 6.5 mm
 - **この寸法の確認は、広く使われている基板端プラグのフットプリントと横の並びが一致することを見ただけ**である。
   それだけで「挿せる・接触する」とは言えない。厚さ、先端の形、相手の受け口の個体差は実物でしか分からない
-- **厚さ**: 基板は 1.6 mm で発注する (Economic PCBA の上限。2.0 mm だと Standard PCBA になり、70 × 70 mm 以上の面付けが要る)。
+- **厚さ**: 基板は 1.6 mm で発注する (理由は下の「発注」)。
   本物の USB-A プラグは、シェルの外側から接点の面まで約 2.2 mm (2.235 mm) ある。1.6 mm の基板だけでは受け口の中で
   浮いて、接点に届かないおそれがあるので、**ケースの裏当て板を必ず使う** (以前は 2.0 mm の基板で、裏当て板は任意だった)。
   既定は裏当て板 0.6 mm (0.2 mm 積層で 3 層) + 薄い両面テープ 0.05〜0.1 mm で、合わせて 2.25〜2.3 mm
@@ -141,7 +141,7 @@ CH552 が High と認識する電圧は 1.9 V 以上 (データシート 18.3。
   刷り直す (緩い・接触が途切れるなら厚く、きついなら薄く。トレイも同じ値で刷り直す)。手順は [case/README.md](../case/README.md)
 - **先端の角**: `TIP_CHAMFER` (0.5 mm) は、上から見た外形の角を斜めに落としているだけ (平面の角落とし)。
   金メッキ端子の基板でやるような、厚さ方向の斜めの面取り (ベベル) ではない。先端の上下の角は基板の切りっぱなしのまま
-- **表面処理**: いまは ENIG。金が薄いので、抜き差しの回数が多いと摩耗する。挿したままにする使い方なら足りる見込みだが、
+- **表面処理**: いまは ENIG (金 1U")。金が薄いので、抜き差しの回数が多いと摩耗する。挿したままにする使い方なら足りる見込みだが、
   何度も抜き差しするなら硬質金 (JLCPCB では Gold Fingers の指定) を検討する。発注前に決める項目
 - **裏面**: 差し込み部の裏は GND ベタで、受け口の金属シェル (GND) に触れる。逆向きに挿したときに端子が
   シェルやほかの接点に触れないかは、無通電で確かめる項目
@@ -159,7 +159,7 @@ CH552 が High と認識する電圧は 1.9 V 以上 (データシート 18.3。
 |---|---|---|---|---|---|
 | U1 | CH552E | MSOP-10 | C967938 | WCH CH552E | Extended |
 | U2 | USBLC6-2SC6 | SOT-23-6 | C7519 | ST USBLC6-2SC6 | Extended |
-| D1 | XL-2020RGBC-WS2812B | 2.0 × 2.0 mm | C5349955 | XINGLIGHT XL-2020RGBC-2812B | Extended (発注時に確認) |
+| D1 | XL-2020RGBC-WS2812B | 2.0 × 2.0 mm | C5349955 | XINGLIGHT XL-2020RGBC-2812B | Extended、**Standard Only** (Economic PCBA では載せられない) |
 | C1 | 1 µF 25 V X5R | 0402 | C52923 | Samsung CL05A105KA5NQNC | Basic |
 | C2, C3, C4 | 100 nF 16 V X7R | 0402 | C1525 | Samsung CL05B104KO5NNNC | Basic |
 | R1 | 4.7 kΩ 1 % | 0402 | C25900 | UNI-ROYAL 0402WGF4701TCE | Basic |
@@ -186,19 +186,32 @@ CH552 が High と認識する電圧は 1.9 V 以上 (データシート 18.3。
 | 項目 | 値 |
 |---|---|
 | PCB Qty | 5 |
-| PCB Thickness | **1.6 mm** (Economic PCBA を使える上限) |
-| Surface Finish | **ENIG** (無料の既定は OSP になっている。端子には向かないので必ず変える。抜き差しが多いなら Gold Fingers = 硬質金。上の「端子」) |
-| PCB Assembly | オン、**Economic**、Top Side |
+| PCB Thickness | **1.6 mm** |
+| Surface Finish | **ENIG**、1U" (無料の既定は OSP になっている。端子には向かないので必ず変える。抜き差しが多いなら Gold Fingers = 硬質金。上の「端子」) |
+| Edge Rails | **Added by JLCPCB** (JLCPCB がレールを付ける。14 × 21 mm の基板が 70 × 71 mm になる) |
+| PCB Assembly | オン、**Standard**、Top Side |
+| Confirm Parts Placement | **Yes** (JLCPCB が作った部品の配置を、作る前に自分で承認する) |
+| Confirm Production file | **Yes** (JLCPCB が作った製造データ (レールとタブを含む) を、作る前に自分で承認する) |
+| 備考 (Remark) | 下の英文 |
 
-- Economic PCBA は板厚 0.8〜1.6 mm、大きさ 10 × 10 mm 以上が条件。この基板は 14 × 21 mm なので 1 枚のまま出せ、
-  自分で面付けしなくてよい (2.0 mm だと Standard PCBA になり、70 × 70 mm 以上が要るので面付けが必要だった)
-- JLCPCB が自分の都合で面付けすることはありうる。そのときのために、切り離しの跡 (ミシン目) を左辺と下辺に
-  置かないよう頼む注意は [prototype-checklist.md](prototype-checklist.md) に残してある
+```
+Please attach breakaway tabs only to the right edge. Do not place tabs or V-cuts on the left edge, the bottom edge, or the USB plug edge (top).
+```
+
+- **Standard PCBA で出す**: D1 (XL-2020RGBC-WS2812B、C5349955) は JLCPCB で **Standard Only** の部品で、
+  Economic PCBA では載せられない
+- **板厚は 1.6 mm のまま**: D1 を Economic で載る部品に替えれば、安い Economic PCBA (板厚 0.8〜1.6 mm が条件) に戻れる。
+  ケースの裏当て板も 1.6 mm の基板に合わせて作ってある
+- **レール**: 小さい基板なので、JLCPCB がレールを付けて (Added by JLCPCB) 70 × 71 mm にする。自分では面付けしない。
+  タブを割るときの力と割った跡は、左辺 (C3 と U1 が 0.6〜0.8 mm)、下辺 (D1 が 0.6〜0.8 mm)、差し込み部の縁 (残りがソケットに当たる) に
+  あると困る。そのため上の備考で、タブは右辺 (部品が無く、BOOT のパッドまで 1.6 mm ある) だけに付けるよう頼む。
+  Confirm Production file で届く製造データで、タブの位置を確かめる
+- **複数枚の面付け**は、最初の試作が動いてからの回で考える
 
 最初の発注は、実装つきの 5 枚を一度に出す (部品を載せない基板で先に試す回は設けない)。
 順番と、それぞれで確かめることは [prototype-checklist.md](prototype-checklist.md):
 
-1. 発注のときに、Economic PCBA を選べること、値段、部品 (とくに U2) の在庫、実装プレビューでの部品の向きを確かめる。
+1. 発注のときに、Standard PCBA の設定、値段、部品 (とくに U2) の在庫、実装プレビューでの部品の向きを確かめる。
    向きが違っていたら [`hardware/gen/jlcpcb.py`](../hardware/gen/jlcpcb.py) の `ROTATION_OFFSET` に反映する
 2. 届いたら、**通電する前に**端子を確かめる (裏当て板を貼った厚さ、はめあい、導通、逆挿し、ケースつきの挿入深さ)。
    部品が載っているので、電気の来ていない受け口で行う
