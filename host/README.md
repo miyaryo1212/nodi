@@ -2,7 +2,9 @@
 
 `/dev/hidraw` に書く CLI ([`nodi.py`](nodi.py)、Python 3.8 以上、標準ライブラリだけ)、
 root なしで書くための udev ルール、状態を定期的に書く systemd サービスの例。
-**実機ではまだ試していない** (テストは模擬のデバイスで動く)。
+2026-12-29 に Linux の実機で、`nodi.py` を `sudo` で直接動かして `set` と `status` を確かめた。
+**udev ルール、`make install`、サービスと、ほかのコマンド (`bootloader` など) は、実機ではまだ試していない**
+(テストは模擬のデバイスで動く)。
 
 ## 入れる
 

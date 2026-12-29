@@ -9,13 +9,17 @@
    written as SVG pictures, and the solids are tested for overlap: no part
    of the case may occupy the same space as the board or its components,
    and tray and lid may not overlap each other.
-3. The same for the sleeve variant (sleeve.scad), and seen along the plug:
+3. The window in the lid and the stand-ins for D1, U1 and U2 are where the
+   placement file (hardware/fab/nodi-cpl-jlcpcb.csv) puts the parts, so a
+   model that mirrors the board fails.
+4. The same for the sleeve variant (sleeve.scad), and seen along the plug:
    the sleeve must pass over the board and its parts while it is put on,
    its lip must catch the shoulders of the board, and the bump on the
    cradle must reach into the wall of the sleeve.
 """
 
 import argparse
+import csv
 import os
 import re
 import subprocess
@@ -55,13 +59,6 @@ def check_dimensions():
             print("MISMATCH %s = %g in case.scad, %s = %g in gen_pcb.py"
                   % (scad_name, scad[scad_name], board_name, board[board_name]))
             bad += 1
-    # the LED position comes from the placement table
-    text = open(os.path.join(HERE, "..", "hardware", "gen", "gen_pcb.py")).read()
-    x, y = re.search(r'"D1":\s*\(([\d.]+),\s*([\d.]+),', text).groups()
-    if (float(x), float(y)) != (scad["led_x"], scad["led_y"]):
-        print("MISMATCH LED at (%s, %s) on the board, (%g, %g) in case.scad"
-              % (x, y, scad["led_x"], scad["led_y"]))
-        bad += 1
     print("dimensions: %s" % ("ok" if not bad else "%d mismatches" % bad))
     return bad
 
@@ -139,6 +136,72 @@ def load_section(which, view, shim, out):
     box, paths = svg_paths(path)
     os.remove(path)
     return box, [ring for d in paths for ring in polygons(d)]
+
+
+def placed_parts():
+    """Where the CPL puts the top-side parts, in the frame of case.scad.
+
+    In the CPL x points right and y up, seen from the component side. That
+    is right-handed with z towards the viewer, like the model, so the two
+    differ by a rotation (half a turn: the plug points up in the CPL and
+    towards -y in the model) and a shift. A rotation cannot mirror. The
+    shift brings J1, whose origin is the middle of the plug's tip, to
+    (body_w / 2, 0).
+    """
+    hardware = os.path.join(HERE, "..", "hardware")
+    pcb = open(os.path.join(hardware, "nodi.kicad_pcb")).read()
+    plug = pcb[pcb.index('(footprint "nodi:USB_A_Plug_PCB_Edge_1.6mm"'):]
+    tip_x, tip_y = map(float, re.search(r"\(at ([\d.]+) ([\d.]+)\)", plug).groups())
+    tip_y = -tip_y      # KiCad's y points down, the CPL's up
+    middle = scad_values(os.path.join(HERE, "case.scad"))["body_w"] / 2
+    parts = {}
+    with open(os.path.join(hardware, "fab", "nodi-cpl-jlcpcb.csv"), newline="") as handle:
+        for row in csv.DictReader(handle):
+            if row["Layer"] == "Top":
+                x = float(row["Mid X"].replace("mm", ""))
+                y = float(row["Mid Y"].replace("mm", ""))
+                parts[row["Designator"]] = (middle - (x - tip_x), -(y - tip_y))
+    return parts
+
+
+def ring_centres(which, view, shim, out):
+    """Centres of the outlines in a level section, in the model's (x, y)."""
+    path = export(which, view, shim, out)
+    if path is None:
+        return []
+    _, paths = svg_paths(path)
+    os.remove(path)
+    centres = []
+    for ring in [r for d in paths for r in polygons(d)]:
+        xs, ys = zip(*ring)
+        # y points down in the SVG
+        centres.append(((min(xs) + max(xs)) / 2, -(min(ys) + max(ys)) / 2))
+    return centres
+
+
+def check_positions(shim, out):
+    """Compares the solids themselves, not the constants they are made from."""
+    os.makedirs(out, exist_ok=True)
+    placed = placed_parts()
+    stand_ins = ring_centres("parts", "top", shim, out)
+    openings = ring_centres("lid", "window", shim, out)
+    width = scad_values(os.path.join(HERE, "case.scad"))["body_w"]
+    bad = 0
+    for what, ref, centres in [("window in the lid", "D1", openings),
+                               ("stand-in for D1", "D1", stand_ins),
+                               ("stand-in for U1", "U1", stand_ins),
+                               ("stand-in for U2", "U2", stand_ins)]:
+        def found_at(x, y):
+            return any(abs(cx - x) < 0.02 and abs(cy - y) < 0.02 for cx, cy in centres)
+        x, y = placed[ref]
+        if not found_at(x, y):
+            print("MISPLACED %s: %s is at (%.2f, %.2f)%s" % (
+                what, ref, x, y,
+                ", the model has it MIRRORED left/right" if found_at(width - x, y)
+                else ", the model has nothing there"))
+            bad += 1
+    print("positions against the CPL: %s" % ("ok" if not bad else "%d wrong" % bad))
+    return bad
 
 
 def check_sections(shim, out, pool, solids, views, prefix="cut"):
@@ -224,6 +287,7 @@ if __name__ == "__main__":
     parser.add_argument("--out", default=os.path.join(HERE, "build"))
     args = parser.parse_args()
     problems = check_dimensions()
+    problems += check_positions(args.shim, args.out)
     with ProcessPoolExecutor(JOBS) as workers:
         problems += check_sections(args.shim, args.out, workers,
                                    ["tray", "lid", "board", "parts", "shim"],

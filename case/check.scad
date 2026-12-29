@@ -13,7 +13,8 @@ which = "tray";
 // (across, through the middle of the parts), latch (along the plug, through
 // the middle), rear (across, through the block), lip
 // (across, through the lip of the sleeve), slide (everything seen along
-// the plug, not cut: what overlaps here collides while the sleeve goes on)
+// the plug, not cut: what overlaps here collides while the sleeve goes on),
+// window (level, through the thinned part of the roof)
 view = "side";
 // override the position of the cutting plane (mm); -1 = default
 at = -1;
@@ -41,10 +42,8 @@ module solid() {
     }
     if (which == "board") translate([0, 0, board_z]) linear_extrude(pcb_t) board_2d();
     if (which == "parts") {
-        // the two tallest things on the board and the LED
-        translate([3.6 - 1.5, 16.2 - 1.5, board_top]) cube([3, 3, 1.1]);
-        translate([8.6 - 1.45, 15.1 - 0.8, board_top]) cube([2.9, 1.6, parts_h]);
-        translate([led_x - 1.1, led_y - 1, board_top]) cube([2.2, 2, 0.84]);
+        chips_dummy();
+        led_dummy();
     }
 }
 
@@ -58,7 +57,7 @@ projection(cut = view != "slide") {
                     [0, 0, 0, 1]]) solid();
     else if (view == "body")   // (x, z) at y = at
         multmatrix([[1, 0, 0, 0], [0, 0, 1, 0],
-                    [0, 1, 0, -(at < 0 ? 16.2 : at)], [0, 0, 0, 1]]) solid();
+                    [0, 1, 0, -(at < 0 ? u1_at[1] : at)], [0, 0, 0, 1]]) solid();
     else if (view == "latch")  // (y, z) at x = at
         multmatrix([[0, 1, 0, 0], [0, 0, 1, 0],
                     [1, 0, 0, -(at < 0 ? body_w / 2 : at)], [0, 0, 0, 1]]) solid();
@@ -72,6 +71,8 @@ projection(cut = view != "slide") {
                     [0, 0, 0, 1]]) solid();
     else if (view == "slide")  // (x, z), silhouette
         multmatrix([[1, 0, 0, 0], [0, 0, 1, 0], [0, 1, 0, 0], [0, 0, 0, 1]]) solid();
+    else if (view == "window") // (x, y) at z = at
+        translate([0, 0, -(at < 0 ? z_roof + (roof_t - window_t) / 2 : at)]) solid();
     else                       // (x, y) at z = at
         translate([0, 0, -(at < 0 ? board_top + lap_h / 2 : at)]) solid();
 }
