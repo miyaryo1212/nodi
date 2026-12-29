@@ -9,6 +9,10 @@
    written as SVG pictures, and the solids are tested for overlap: no part
    of the case may occupy the same space as the board or its components,
    and tray and lid may not overlap each other.
+3. The same for the sleeve variant (sleeve.scad), and seen along the plug:
+   the sleeve must pass over the board and its parts while it is put on,
+   its lip must catch the shoulders of the board, and the bump on the
+   cradle must reach into the wall of the sleeve.
 """
 
 import argparse
@@ -16,11 +20,14 @@ import os
 import re
 import subprocess
 import sys
+from concurrent.futures import ProcessPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OPENSCAD = os.environ.get("OPENSCAD", "openscad")
 COLORS = {"tray": "#5b9bd5", "lid": "#9dc3e6", "board": "#2e7d32",
-          "parts": "#555555", "shim": "#f4a742"}
+          "parts": "#555555", "shim": "#f4a742",
+          "cradle": "#f4a742", "sleeve": "#9dc3e6"}
+JOBS = min(4, os.cpu_count() or 1)
 
 
 def scad_values(path):
@@ -109,31 +116,44 @@ def overlap_area(rings_a, rings_b, box, step=0.02):
     """Area (mm^2) where two sections overlap, by sampling."""
     x0, y0, w, h = box
     count = 0
-    nx, ny = int(w / step) + 1, int(h / step) + 1
-    for i in range(nx):
+    # only where the bounding boxes of the two meet
+    spans = []
+    for axis, start, size in [(0, x0, w), (1, y0, h)]:
+        low = max(min(p[axis] for r in rings for p in r) for rings in (rings_a, rings_b))
+        high = min(max(p[axis] for r in rings for p in r) for rings in (rings_a, rings_b))
+        spans.append(range(max(0, int((low - start) / step) - 1),
+                           min(int(size / step) + 1, int((high - start) / step) + 2)))
+    for i in spans[0]:
         x = x0 + (i + 0.5) * step
-        for j in range(ny):
+        for j in spans[1]:
             y = y0 + (j + 0.5) * step
             if inside((x, y), rings_a) and inside((x, y), rings_b):
                 count += 1
     return count * step * step
 
 
-def check_sections(shim, out):
+def load_section(which, view, shim, out):
+    path = export(which, view, shim, out)
+    if path is None:
+        return None
+    box, paths = svg_paths(path)
+    os.remove(path)
+    return box, [ring for d in paths for ring in polygons(d)]
+
+
+def check_sections(shim, out, pool, solids, views, prefix="cut"):
     os.makedirs(out, exist_ok=True)
     bad = 0
-    solids = ["tray", "lid", "board", "parts", "shim"]
-    for view in ["side", "front", "body", "top"]:
+    jobs = {(view, which): pool.submit(load_section, which, view, shim, out)
+            for view in views for which in solids}
+    for view in views:
         sections = {}
         boxes = []
         for which in solids:
-            path = export(which, view, shim, out)
-            if path is None:
-                continue
-            box, paths = svg_paths(path)
-            boxes.append(box)
-            sections[which] = [ring for d in paths for ring in polygons(d)]
-            os.remove(path)
+            section = jobs[view, which].result()
+            if section is not None:
+                boxes.append(section[0])
+                sections[which] = section[1]
         x0 = min(b[0] for b in boxes)
         y0 = min(b[1] for b in boxes)
         x1 = max(b[0] + b[2] for b in boxes)
@@ -154,23 +174,46 @@ def check_sections(shim, out):
                'fill="white"/>%s</svg>'
                % (box[2] * scale, box[3] * scale, box[0], box[1], box[2], box[3],
                   box[0], box[1], box[2], box[3], "".join(body)))
-        picture = os.path.join(out, "cut-%s.svg" % view)
+        picture = os.path.join(out, "%s-%s.svg" % (prefix, view))
         with open(picture, "w") as handle:
             handle.write(svg)
 
         # overlaps
         names = list(sections)
-        for i, a in enumerate(names):
-            for b in names[i + 1:]:
-                if {a, b} == {"board", "parts"}:
-                    continue
-                area = overlap_area(sections[a], sections[b], box)
-                if area > 0.002:
-                    print("OVERLAP %s / %s in the %s section: %.3f mm^2"
-                          % (a, b, view, area))
-                    bad += 1
+        pairs = [(a, b) for i, a in enumerate(names) for b in names[i + 1:]
+                 if {a, b} != {"board", "parts"}]
+        areas = [pool.submit(overlap_area, sections[a], sections[b], box)
+                 for a, b in pairs]
+        for (a, b), area in zip(pairs, areas):
+            if area.result() > 0.002:
+                print("OVERLAP %s / %s in the %s section: %.3f mm^2"
+                      % (a, b, view, area.result()))
+                bad += 1
         print("%s section: %s -> %s" % (view, ", ".join(names), picture))
     print("overlaps: %s" % ("none" if not bad else bad))
+    return bad
+
+
+def check_sleeve_travel(shim, out, pool):
+    """Seen along the plug: what overlaps meets when the sleeve slides."""
+    names = ["tube", "lip", "tongue", "board", "parts", "cradle"]
+    jobs = {n: pool.submit(load_section, n, "slide", shim, out) for n in names}
+    seen = {n: job.result() for n, job in jobs.items()}
+    # moving part, fixed part, smallest and largest overlap allowed (mm^2)
+    rules = [("tube", "board", 0, 0.002, "sleeve clears the board"),
+             ("tube", "parts", 0, 0.002, "sleeve clears the parts"),
+             ("lip", "tongue", 0, 0.002, "lip clears the plug"),
+             ("lip", "board", 1.5, 99, "lip catches the shoulders"),
+             ("tube", "cradle", 0.8, 2.0, "bump reaches into the sleeve")]
+    bad = 0
+    for a, b, low, high, what in rules:
+        boxes = [seen[a][0], seen[b][0]]
+        x0, y0 = (min(q[i] for q in boxes) - 0.5 for i in (0, 1))
+        x1, y1 = (max(q[i] + q[i + 2] for q in boxes) + 0.5 for i in (0, 1))
+        area = overlap_area(seen[a][1], seen[b][1], [x0, y0, x1 - x0, y1 - y0])
+        good = low <= area <= high
+        bad += not good
+        print("%s: %s (%.2f mm^2)" % (what, "ok" if good else "NO", area))
     return bad
 
 
@@ -181,5 +224,14 @@ if __name__ == "__main__":
     parser.add_argument("--out", default=os.path.join(HERE, "build"))
     args = parser.parse_args()
     problems = check_dimensions()
-    problems += check_sections(args.shim, args.out)
+    with ProcessPoolExecutor(JOBS) as workers:
+        problems += check_sections(args.shim, args.out, workers,
+                                   ["tray", "lid", "board", "parts", "shim"],
+                                   ["side", "front", "body", "top"])
+        print("sleeve variant")
+        problems += check_sections(args.shim, args.out, workers,
+                                   ["sleeve", "cradle", "board", "parts"],
+                                   ["side", "latch", "lip", "body", "rear", "top"],
+                                   prefix="sleeve")
+        problems += check_sleeve_travel(args.shim, args.out, workers)
     sys.exit(1 if problems else 0)
