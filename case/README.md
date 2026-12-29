@@ -1,6 +1,11 @@
 # ケース
 
-Translucent PETG で印刷する 2 分割のケース ([`case.scad`](case.scad)、OpenSCAD)。**まだ印刷していない。**
+Translucent PETG で印刷する 2 分割のケース ([`case.scad`](case.scad)、OpenSCAD)。
+
+> **2026-12-29 より前の `lid.stl` で刷ったふたは、LED の窓が左右逆の位置にある。ふただけ刷り直す。**
+> 基板の座標 (KiCad は y が下向き) をそのまま使っていたため、モデルの中で基板が左右反転していた。印刷して見つかった。
+> トレイと裏当て板は左右対称で形が変わらないので、刷ったものをそのまま使える。
+> 正しいふたは、上から見てプラグを向こうに向けたとき、窓が左寄り (左端から 3.2 mm、基板の端が基準) にある。
 
 ![断面 (差し込み方向)](../docs/img/case-section-side.svg)
 
@@ -65,10 +70,12 @@ make SHIM=0.8   # stl/shim-0.8mm.stl と stl/tray-shim-0.8mm.stl を作る
 | `tape_t` | 0.1 | 裏当て板と基板のあいだのテープの厚さ |
 
 基板の寸法 (`tongue_w` など) は基板側 ([`../hardware/gen/gen_pcb.py`](../hardware/gen/gen_pcb.py)) と同じ値にしてある。
+部品の位置 (`d1_pcb` など) も基板側と同じ値で書き、必ず `from_pcb()` を通して使う。基板側の x は左端から、モデルの x は右端から測るので、
+そのまま使うと左右が逆になる。
 
 ```sh
 make            # stl/ を作り直す
-make check      # 基板の寸法が基板側と同じか、干渉が無いかを断面で確かめる
+make check      # 基板の寸法が基板側と同じか、窓と部品が部品配置表 (CPL) と同じ側にあるか、干渉が無いかを確かめる
 openscad -o stl/tray-shim-0.8mm.stl -D 'part="tray"' -D shim_t=0.8 case.scad
 ```
 

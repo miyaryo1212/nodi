@@ -25,8 +25,13 @@
 // (contacts flicker, plug wobbles): a thicker shim_t; too tight: a
 // thinner one. Change shim_t in steps of one layer, reprint shim and tray.
 //
-// Board frame, as in hardware/gen/gen_pcb.py: x across, y from the tip of
-// the plug to the back, z up from the underside of the board.
+// Model frame: y from the tip of the plug to the back, z up, x across from
+// the RIGHT edge of the board (seen from above, plug pointing away).
+// KiCad and hardware/gen/gen_pcb.py measure x from the LEFT edge: their y
+// points down the sheet, so with z towards the viewer their frame is
+// left-handed, and this one is right-handed. Using their (x, y) here as it
+// is mirrors the board. Take every position from the board through
+// from_pcb(), below; `make check` compares the result with the CPL.
 //
 // SPDX-License-Identifier: CERN-OHL-P-2.0
 
@@ -66,9 +71,11 @@ pcb_t = 1.6;
 rear_round = 1.0;
 // inside corner where plug and body meet (left by the milling bit)
 shoulder_fillet = 0.5;
-// LED centre
-led_x = 3.2;
-led_y = 19.35;
+// centres of the parts, exactly as in PLACEMENT in gen_pcb.py (x from the
+// LEFT edge); only for from_pcb(), never to be used directly
+d1_pcb = [3.2, 19.35];    // LED
+u1_pcb = [3.6, 16.2];     // MSOP-10
+u2_pcb = [8.6, 15.1];     // SOT-23-6
 // tallest part on the board (SOT-23-6: 1.45 max)
 parts_h = 1.45;
 
@@ -88,7 +95,13 @@ corner_r = 1.5;
 $fn = 48;
 eps = 0.01;
 board_l = tongue_l + body_l;
-x0 = (body_w - tongue_w) / 2;           // left edge of the plug
+// position on the board (gen_pcb.py) -> model; the only place that does this
+function from_pcb(p) = [body_w - p[0], p[1]];
+led_x = from_pcb(d1_pcb)[0];
+led_y = from_pcb(d1_pcb)[1];
+u1_at = from_pcb(u1_pcb);
+u2_at = from_pcb(u2_pcb);
+x0 = (body_w - tongue_w) / 2;           // side of the plug
 board_z = shim_t + tape_t;              // z of the underside of the board
 board_top = board_z + pcb_t;            // z of the component side
 z_split = board_top;                    // where tray and lid meet
@@ -232,15 +245,29 @@ module shim() {
 
 // ---- stand-ins, for looking only ----------------------------------------------
 
+// a box centred on `at`, standing on the board
+module part_box(at, size) {
+    translate([at[0] - size[0] / 2, at[1] - size[1] / 2, board_top]) cube(size);
+}
+
+// the two tallest things on the board
+module chips_dummy() {
+    part_box(u1_at, [3, 3, 1.1]);
+    part_box(u2_at, [2.9, 1.6, parts_h]);
+}
+
+module led_dummy() {
+    part_box([led_x, led_y], [2.2, 2, 0.84]);
+}
+
 module board_dummy() {
     color("darkgreen") translate([0, 0, board_z]) linear_extrude(pcb_t) board_2d();
     color("gold") for (x = [3.5, 10.5])
         translate([x - 0.75, 1, board_top]) cube([1.5, 7.5, 0.03]);
     color("gold") for (x = [6, 8])
         translate([x - 0.5, 2, board_top]) cube([1, 6.5, 0.03]);
-    color("dimgray") translate([3.6 - 1.5, 16.2 - 1.5, board_top]) cube([3, 3, 1.1]);
-    color("dimgray") translate([8.6 - 1.45, 15.1 - 0.8, board_top]) cube([2.9, 1.6, parts_h]);
-    color("white") translate([led_x - 1.1, led_y - 1, board_top]) cube([2.2, 2, 0.84]);
+    color("dimgray") chips_dummy();
+    color("white") led_dummy();
 }
 
 // ---- what to show --------------------------------------------------------------
