@@ -1,6 +1,7 @@
 # Nodi case (OpenSCAD)
 #
-#   make          STL files -> stl/
+#   make          STL files -> stl/ (the case, and the sleeve variant)
+#   make sleeve   only the STL files of the sleeve variant
 #   make check    board dimensions agree with the PCB; nothing collides
 #   make clean
 #
@@ -16,10 +17,15 @@ OPENSCAD ?= openscad
 SHIM     ?= 0.6
 
 STL := stl/lid.stl stl/shim-$(SHIM)mm.stl stl/tray-shim-$(SHIM)mm.stl
+# the alternative in sleeve.scad; its height follows the shim, so all three do
+SLEEVE_STL := stl/cradle-shim-$(SHIM)mm.stl stl/sleeve-shim-$(SHIM)mm.stl \
+              stl/sleeve-test-shim-$(SHIM)mm.stl
 
-.PHONY: all check clean
+.PHONY: all sleeve check clean
 
-all: $(STL)
+all: $(STL) $(SLEEVE_STL)
+
+sleeve: $(SLEEVE_STL)
 
 stl/lid.stl: case.scad
 	@mkdir -p stl
@@ -32,6 +38,18 @@ stl/shim-$(SHIM)mm.stl: case.scad
 stl/tray-shim-$(SHIM)mm.stl: case.scad
 	@mkdir -p stl
 	$(OPENSCAD) -o $@ -D 'part="tray"' -D shim_t=$(SHIM) $<
+
+stl/cradle-shim-$(SHIM)mm.stl: sleeve.scad case.scad
+	@mkdir -p stl
+	$(OPENSCAD) -o $@ -D 'part="cradle"' -D shim_t=$(SHIM) $<
+
+stl/sleeve-shim-$(SHIM)mm.stl: sleeve.scad case.scad
+	@mkdir -p stl
+	$(OPENSCAD) -o $@ -D 'part="sleeve"' -D shim_t=$(SHIM) $<
+
+stl/sleeve-test-shim-$(SHIM)mm.stl: sleeve.scad case.scad
+	@mkdir -p stl
+	$(OPENSCAD) -o $@ -D 'part="sleeve_test"' -D shim_t=$(SHIM) $<
 
 check:
 	python3 check.py --shim $(SHIM) --out build
