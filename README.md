@@ -9,8 +9,11 @@ pattern and a brightness, and the lamp shows it on one RGB LED. If the host stop
 example because the OS hangs, the lamp switches to a distinct "unknown" display by itself
 instead of staying green. Everything is here: board (KiCad, the plug is the board edge), firmware
 (CH552E, SDCC), Linux host side (Python CLI, udev rule, systemd unit) and a printable case
-(OpenSCAD). **Nothing has been built yet: the design passes its checks, but no board has been
-made, flashed or printed.** Before ordering anything, follow
+(OpenSCAD). Nodi itself is the board, the firmware and the protocol
+([docs/protocol.md](docs/protocol.md)); you write the PC-side program that decides what to show,
+and `host/` is a reference implementation for Linux. **This is a prototype: five boards have been
+flashed and work on Linux, and one of them was also tried on Windows 11. Much is still unverified
+([docs/verification.md](docs/verification.md)).** Before ordering anything, follow
 [docs/prototype-checklist.md](docs/prototype-checklist.md) (what to check when ordering the assembled boards, then the plug unpowered, then first power).
 The USB ID `1209:0001` is a test-only PID: fine for your own bench, not for anything you hand
 out. Documentation is in Japanese.
@@ -22,8 +25,9 @@ Nodi (Node + Indicator) は、ミニ PC サーバーのフロントの USB-A に
 
 ![基板 (表)](docs/img/board-render-top.png)
 
-> **試作の段階です。** 2026-12-29 に 1 枚目の基板へファームを書き、Linux で光ることを確かめました。
-> 残りの 4 枚、Windows、サスペンドと復帰、ケースの印刷などはこれからです。
+> **試作の段階です。** 5 枚の基板へファームを書き、Linux で光ることを確かめました。そのうち 1 枚は Windows 11 でも
+> 読み書きできました (2027-01-02)。ケースは 1 枚目用を印刷しました。サスペンド中の電流の測定、窓の位置を直したふたの印刷などは
+> これからです。
 >
 > - 作る前に: **[発注前と試作のチェックリスト](docs/prototype-checklist.md)** (実装つきで発注 → 届いたら通電前に端子を確かめる → 最初の通電)
 > - 何を確かめて何を確かめていないか: [docs/verification.md](docs/verification.md)
@@ -32,13 +36,18 @@ Nodi (Node + Indicator) は、ミニ PC サーバーのフロントの USB-A に
 
 ## どういうものか
 
+**Nodi の本体は、基板・ファーム・プロトコルの仕様 ([docs/protocol.md](docs/protocol.md))。**
+何を映すか・どう書くかを決める PC 側のプログラムは、使う人が自分の環境に合わせて作る。
+[`host/`](host/) はその Linux 用の見本 (参照実装) で、そのまま使うこともできる。
+自分で作るときは [ラッパーを作るときの要点](docs/protocol.md#ラッパーを作るときの要点)。
+
 - **OS からはベンダー定義の USB HID (Usage Page 0xFF00)**。ドライバは要らない
 - ホストが**色・光り方・明るさ**を書くと、そのとおりに光る。色の指定は 2 通りで、HID の Report ID で分ける:
   **ANSI 16 色** (Report `0x01`、1 バイト) と **フルカラー RGB** (Report `0x02`、4 バイト)。
   値はマイコンの RAM にあるだけで、電源を切れば消える
 - **書き込みが途絶えると「不明」表示になる** (既定 60 秒)。OS が固まったときに緑のまま残らない
 - 基板の端がそのまま USB-A プラグ。部品は 8 個 (CH552E、WS2812 系の RGB LED、USBLC6-2SC6 ほか)
-- Linux 側は Python 1 ファイル (標準ライブラリだけ) と udev ルールと systemd サービス
+- Linux 用の見本は Python 1 ファイル (標準ライブラリだけ) と udev ルールと systemd サービス
 
 ```
 Mode 1 (Report ID 0x01):  [ Pattern 2 | Brightness 2 | Color 4 ]            例: 01 32 = 常時点灯・最大・緑
@@ -83,7 +92,7 @@ LED の全開はフロントで見るには眩しいので、既定では半分�
 | [`hardware/`](hardware/) | KiCad 10 の回路図・基板、発注用ファイル ([`hardware/fab/`](hardware/fab/)) | CERN-OHL-P-2.0 |
 | [`case/`](case/) | OpenSCAD のケースと STL ([`case/stl/`](case/stl/)) | CERN-OHL-P-2.0 |
 | [`firmware/`](firmware/) | CH552E のファーム (SDCC) とホスト上で動くテスト | MIT |
-| [`host/`](host/) | Linux 用の CLI、udev ルール、systemd サービスの例 | MIT |
+| [`host/`](host/) | Linux 用の見本: CLI、udev ルール、systemd サービスの例 | MIT |
 | [`docs/`](docs/) | プロトコル、ハードの説明、発注前と試作のチェックリスト、確認の記録、権利について調べた記録 | |
 
 ## 使う (Linux)
@@ -142,7 +151,6 @@ GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) が同�
 - **サスペンド中の消費電流 (配布の前に必須)**: USB の規定は 2.5 mA 以下。いまは LED を消すだけでマイコンを止めないので、
   守れていない見込み。測って、止める処理を入れる
 - マイコンのウォッチドッグ (ファームが止まったら再起動して「起動直後」表示に戻す)
-- Windows / macOS 用のホスト側
 
 ## ライセンス
 
